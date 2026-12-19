@@ -92,7 +92,7 @@
   "help.helpKey.d": "Show or hide this page",
   "help.settingsKey": ",",
   "help.settingsKey.d": "Open or close Settings",
-  "helper.title": "Drive Drop helper stopped",
+  "helper.title": "Drive Browser helper stopped",
   "helper.hint": "It will keep trying. Details are in the shell log.",
   "tile.folder": "%1, folder",
   "tile.selected": "%1, selected"

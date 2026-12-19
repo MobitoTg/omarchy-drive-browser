@@ -14,7 +14,7 @@ import fixtures as fx
 from service import Service
 from thumbcache import Cache
 
-HELPER = os.path.join(support.HERE, "..", "helper", "drivedrop")
+HELPER = os.path.join(support.HERE, "..", "helper", "drive-browser")
 
 
 class FakeUdisks:

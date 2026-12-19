@@ -24,7 +24,7 @@ def main():
     src = sorted(glob.glob(os.path.expanduser("~/Pictures/Adjust/*.CR2")) + glob.glob(os.path.expanduser("~/Pictures/Adjust/*.JPG")))
     if not src:
         sys.exit("need real files in ~/Pictures/Adjust")
-    tmp = tempfile.mkdtemp(prefix="drivedrop-bench-")
+    tmp = tempfile.mkdtemp(prefix="drive-browser-bench-")
     try:
         d = os.path.join(tmp, "mnt", "DCIM", "100CANON")
         os.makedirs(d)

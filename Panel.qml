@@ -12,8 +12,8 @@ import qs.Ui
 // gives it the keyboard like every other panel.
 Panel {
   id: root
-  moduleName: "mbito.drivedrop"
-  ipcTarget: "mbito.drivedrop"
+  moduleName: "mbito.drive-browser"
+  ipcTarget: "mbito.drive-browser"
   manageIpc: false
 
   property var anchorItem: null

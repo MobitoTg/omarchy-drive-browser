@@ -61,7 +61,7 @@ Item {
   property bool baselined: false      // the first snapshot after start is not an arrival
   property string browsedKey: ""      // volume id + mountpoint we have already opened
 
-  readonly property string helper: Qt.resolvedUrl("helper/drivedrop").toString().replace("file://", "")
+  readonly property string helper: Qt.resolvedUrl("helper/drive-browser").toString().replace("file://", "")
 
   ListModel { id: rows }
 

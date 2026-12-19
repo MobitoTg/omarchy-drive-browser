@@ -1,7 +1,7 @@
-# Drive Drop
+# Drive Browser
 
-An Omarchy shell plugin (`mbito.drivedrop`): insert an SD card or USB drive, see its files as
-thumbnails, drag one out. MIT licensed.
+An Omarchy shell plugin (`mbito.drive-browser`): insert an SD card or USB drive, see its files as
+thumbnails, drag one out. MIT licensed. (Repo name when published: `omarchy-drive-browser`.)
 
 **Status: milestone M4 (v1 feature complete).** The helper, `Store.qml`, the browsing panel,
 multi-select and multi-file drag out, a Help page, keyboard navigation, the eject flow, drive tabs and the Space preview are done.
@@ -11,7 +11,7 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 
 ## Layout
 
-- `helper/drivedrop` is a stdlib-only Python helper that talks JSON lines on stdin/stdout.
+- `helper/drive-browser` is a stdlib-only Python helper that talks JSON lines on stdin/stdout.
   - `lib/udisks.py` finds drives via udisks (system disks are never offered), mounts and ejects.
   - `lib/fsview.py` lists a folder (newest first, ties by name descending, folders first).
   - `lib/exifthumb.py` reads the embedded thumbnail out of JPG and CR2 files without decoding the photo.
@@ -52,7 +52,7 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 - Mouse: click a folder to open it; Ctrl+click adds or removes a file from the selection, Shift+click
   selects a range, a plain click on a file clears it. Dragging a selected file carries every selected
   file; dragging an unselected one carries only that file.
-- If the helper dies three times in a row the card says "Drive Drop helper stopped"; it keeps retrying
+- If the helper dies three times in a row the card says "Drive Browser helper stopped"; it keeps retrying
   and recovers by itself. A preview or folder that was waiting on it fails instead of staying on Loading.
 - Drive tabs appear when two or more drives are mounted: one per drive, a lock on read-only ones, each
   keeping its own folder and scroll position. The header eject acts on the current tab. Pulling the

@@ -1,4 +1,4 @@
-"""Drive Drop helper protocol: JSON lines in on stdin, JSON lines out on stdout.
+"""Drive Browser helper protocol: JSON lines in on stdin, JSON lines out on stdout.
 
 Request   {"id": 7, "op": "list", ...}      -> exactly one {"id": 7, "ok": true, ...} or
                                                {"id": 7, "ok": false, "error": {"code", "message", ...}}

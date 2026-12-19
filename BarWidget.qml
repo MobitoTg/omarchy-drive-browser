@@ -10,7 +10,7 @@ import "Model.js" as Model
 //   alwaysShow  false  keep the icon on the bar even with no drive
 BarWidget {
   id: root
-  moduleName: "mbito.drivedrop"
+  moduleName: "mbito.drive-browser"
 
   readonly property bool hasDrive: store.volumes.length > 0
   readonly property bool shown: hasDrive || opened || store.removed || setting("alwaysShow", false) === true
@@ -63,7 +63,7 @@ BarWidget {
   }
 
   ShellIpc {
-    target: "mbito.drivedrop"
+    target: "mbito.drive-browser"
 
     function open(): void { root.open() }
     function close(): void { root.close() }
