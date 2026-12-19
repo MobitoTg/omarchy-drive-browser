@@ -32,7 +32,7 @@ It doesn't import, copy or organize anything. It shows what's on the drive and l
 omarchy plugin add https://github.com/MobitoTg/omarchy-drive-browser.git --enable
 ```
 
-No sudo needed.
+Runs as your user. No admin password needed.
 
 ## Use
 
