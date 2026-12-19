@@ -51,6 +51,15 @@ No sudo needed.
 
 Dragging out uses the mouse.
 
+## Screenshots
+
+| | | |
+| :---: | :---: | :---: |
+| <img src="assets/grid.png" width="240" alt="Photos as thumbnails"> | <img src="assets/selected.png" width="240" alt="Several files picked"> | <img src="assets/preview.png" width="240" alt="Space preview"> |
+| Thumbnails, newest first | Pick several files | Space to preview |
+| <img src="assets/help.png" width="240" alt="Help page"> | <img src="assets/eject-busy.png" width="240" alt="Drive still in use"> | <img src="assets/safe-to-remove.png" width="240" alt="Safe to remove"> |
+| Help | Eject when something is using it | Safe to remove |
+
 ## Privacy and safety
 
 - **No shell.** The helper is standard-library Python and never runs commands through a shell.
