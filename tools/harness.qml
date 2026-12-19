@@ -86,6 +86,9 @@ ShellRoot {
       view.previewInfo = sc.preview.info
       view.placePreview()
     }
+    var sel = ({})
+    for (var i = 0; sc.selected && i < sc.selected.length; i++) sel[sc.items[sc.selected[i]].q] = true
+    view.selected = sel
     view.settingsOpen = sc.settings === true
     view.autoDrop = sc.autoDrop !== false
     view.alwaysShow = sc.alwaysShow === true
