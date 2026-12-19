@@ -26,6 +26,8 @@ from thumbcache import Cache, make_key
 BATCH = 200
 DECODE_MAX = 40 * 1024 * 1024          # QML decodes images itself below this size
 VIDEO_TIMEOUT = 20
+BUSY_RETRIES = 2                       # extra unmount tries when "busy" has no outside holder
+BUSY_RETRY_DELAY = 0.7
 MAX_VIDEO_THUMB = 512 * 1024
 NO_EMBEDDED = {"no-exif", "no-preview", "not-tiff", "unsupported-format"}
 PRIO_VISIBLE, PRIO_NEAR, PRIO_REST, PRIO_VIDEO = 0, 1, 2, 3
@@ -257,12 +259,7 @@ class Service:
                     time.sleep(0.02)
                 mp = v.get("mountpoint")
                 if mp:
-                    ok, code, message = self.ud.unmount(v["device"])
-                    if not ok:
-                        extra = {}
-                        if code == "busy":
-                            extra["holders"] = self.holders(mp)
-                        raise Err(code, message, **extra)
+                    self._unmount_with_retry(vid, v["device"], mp)
                 self.ours.discard(vid)
                 self.ejected.add(vid)
                 self.refresh()
@@ -280,6 +277,25 @@ class Service:
                 self._set_busy(vid, None)
         finally:
             lock.release()
+
+    def _unmount_with_retry(self, vid, device, mp):
+        """Unmount; on "busy" look for who holds the drive. A real holder is reported at once. If
+        nobody (or only this helper, whose reads we just cancelled) holds it, the kernel is most
+        likely still letting go of a just-closed file, so wait a moment and retry."""
+        for attempt in range(1 + BUSY_RETRIES):
+            ok, code, message = self.ud.unmount(device)
+            if ok:
+                return
+            if code != "busy":
+                raise Err(code, message)
+            hs = self.holders(mp)
+            others = [h for h in hs if h["pid"] != os.getpid()]
+            log("eject.busy", attempt=attempt, holders=len(hs), others=len(others),
+                stderr=getattr(self.ud, "last_stderr", ""))
+            if others or attempt == BUSY_RETRIES:
+                raise Err(code, message, holders=others)
+            self.registry.cancel(vol=vid)
+            time.sleep(BUSY_RETRY_DELAY)
 
     # ------------------------------------------------------------ browse
 

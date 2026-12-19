@@ -17,7 +17,7 @@ def log(event, **kv):
         if os.path.exists(p) and os.path.getsize(p) > _MAX:
             os.replace(p, p + ".1")
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        parts = " ".join(f"{k}={str(v)[:60]!r}" for k, v in kv.items())
+        parts = " ".join(f"{k}={str(v)[:(240 if k == 'stderr' else 60)]!r}" for k, v in kv.items())
         with os.fdopen(fd, "a") as f:
             f.write(f"{time.strftime('%H:%M:%S')} {event} {parts}\n")
     except OSError:

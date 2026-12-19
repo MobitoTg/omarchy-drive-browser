@@ -246,6 +246,7 @@ def run(args, timeout=MOUNT_TIMEOUT):
 class Udisks:
     def __init__(self, runner=run):
         self.run = runner
+        self.last_stderr = ""             # raw text of the last failed unmount, for the log
 
     def snapshot(self):
         rc, out, err = self.run(["busctl", "--system", "--json=short", "call", "org.freedesktop.UDisks2",
@@ -278,6 +279,7 @@ class Udisks:
         rc, out, err = self.run(["udisksctl", "unmount", "--no-user-interaction", "-b", device], MOUNT_TIMEOUT)
         if rc == 0:
             return True, "ok", ""
+        self.last_stderr = display((err or out or "").strip(), 240)
         code, msg = classify_error(err or out)
         return code == "not_mounted", code, msg
 

@@ -22,7 +22,7 @@ class FakeUdisks:
 
     def __init__(self, root, camera=False, media_ro=False, fstype="vfat", unmount_error=None):
         self.root, self.camera, self.unmount_error = root, camera, unmount_error
-        self.calls = []
+        self.calls, self.busy_times, self.last_stderr = [], 0, ""
         self.vol = {"id": "uuid:AAAA-1111", "device": "/dev/sdb1", "name": "CARD", "label": "CARD",
                     "uuid": "AAAA-1111", "fstype": fstype, "size": 1 << 30, "bus": "usb",
                     "state": "available", "mountpoint": None, "readonly": False,
@@ -42,6 +42,10 @@ class FakeUdisks:
 
     def unmount(self, device):
         self.calls.append(("unmount",))
+        if self.busy_times:
+            self.busy_times -= 1
+            self.last_stderr = "Error unmounting /dev/sdb1: target is busy"
+            return False, "busy", "busy"
         if self.unmount_error:
             return False, self.unmount_error, "busy"
         self.vol.update(state="available", mountpoint=None)
@@ -54,14 +58,14 @@ class FakeUdisks:
 
 
 class Harness:
-    def __init__(self, **kw):
+    def __init__(self, holders=None, **kw):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.join(self.tmp.name, "mnt")
         os.makedirs(self.root)
         self.out, self.lock = [], threading.Condition()
         self.ud = FakeUdisks(self.root, **kw)
         self.svc = Service(self._emit, udisks=self.ud, cache=Cache(os.path.join(self.tmp.name, "c")),
-                           holders=lambda mp: [{"pid": 42, "name": "vlc"}], automount=False)
+                           holders=holders or (lambda mp: [{"pid": 42, "name": "vlc"}]), automount=False)
         self.n = 0
 
     def _emit(self, line):
@@ -253,6 +257,46 @@ class ServiceTests(unittest.TestCase):
         r = h.call("eject", vol="uuid:AAAA-1111")
         self.assertTrue(r["ok"] and r["safe_to_remove"])
         self.assertEqual(h.ud.calls.count(("power_off",)), 1)       # only the successful try powers off
+
+    def test_eject_busy_without_a_holder_retries_and_logs_stderr(self):
+        import service
+        from log import log_path
+        self.h = h = Harness(camera=True, holders=lambda mp: [])
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.busy_times = 2                                         # kernel still letting go, then fine
+        old, service.BUSY_RETRY_DELAY = service.BUSY_RETRY_DELAY, 0.01
+        try:
+            r = h.call("eject", vol="uuid:AAAA-1111")
+        finally:
+            service.BUSY_RETRY_DELAY = old
+        self.assertTrue(r["ok"] and r["safe_to_remove"])
+        self.assertEqual(h.ud.calls.count(("unmount",)), 3)
+        with open(log_path()) as f:
+            self.assertIn("stderr='Error unmounting /dev/sdb1: target is busy'", f.read())
+
+    def test_eject_busy_with_no_holder_gives_up_after_the_retries(self):
+        import service
+        self.h = h = Harness(camera=True, holders=lambda mp: [{"pid": os.getpid(), "name": "helper"}])
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.busy_times = 99
+        old, service.BUSY_RETRY_DELAY = service.BUSY_RETRY_DELAY, 0.01
+        try:
+            r = h.call("eject", vol="uuid:AAAA-1111")
+        finally:
+            service.BUSY_RETRY_DELAY = old
+        self.assertEqual((r["ok"], r["error"]["code"]), (False, "busy"))
+        self.assertEqual(h.ud.calls.count(("unmount",)), 1 + service.BUSY_RETRIES)
+
+    def test_eject_busy_with_an_outside_holder_does_not_retry(self):
+        self.h = h = Harness(camera=True)                           # default holder: pid 42 "vlc"
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.busy_times = 99
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertEqual(r["error"]["holders"], [{"pid": 42, "name": "vlc"}])
+        self.assertEqual(h.ud.calls.count(("unmount",)), 1)
 
     def test_eject_cancels_this_drives_jobs(self):
         self.h = h = Harness(camera=True)
