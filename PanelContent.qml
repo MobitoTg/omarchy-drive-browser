@@ -13,6 +13,10 @@ Item {
 
   // Settings page (a gear in the header). The host owns the values and where they are saved.
   property bool settingsOpen: false
+  property bool helpOpen: false              // the Help page; never open together with settings
+  readonly property bool pageOpen: settingsOpen || helpOpen
+  onSettingsOpenChanged: if (settingsOpen) helpOpen = false
+  onHelpOpenChanged: if (helpOpen) settingsOpen = false
   property bool autoDrop: true
   property bool alwaysShow: false
   signal settingChanged(string key, bool value)
@@ -24,7 +28,7 @@ Item {
   signal interacted()
   // false while the card is shut; the selection does not outlive it
   property bool shown: true
-  onShownChanged: if (!shown) clearSelection()
+  onShownChanged: if (!shown) { clearSelection(); helpOpen = false }
 
   // The tile the arrow keys are on; the ring only shows once a key has been used.
   property int focusIndex: -1
@@ -46,13 +50,13 @@ Item {
   // Tall and narrow, hung under the bar: as high as the folder needs, and the host caps it (then
   // the grid scrolls). Status screens and a folder still being read get a fixed airy height.
   implicitWidth: Style.space(312)
-  readonly property real chromeHeight: header.height + (settingsOpen ? 0 : (tabRow.visible ? tabRow.height + Style.space(2) : 0) + (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
+  readonly property real chromeHeight: header.height + (pageOpen ? 0 : (tabRow.visible ? tabRow.height + Style.space(2) : 0) + (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
     + (banner.visible ? banner.height + Style.space(4) : 0)
     + (busyBanner.visible ? busyBanner.height + Style.space(4) : 0) + Style.space(4))
   readonly property real gridHeight: browsing && store && store.count > 0
     ? Math.ceil(store.count / columns) * grid.cellHeight + (store.truncated ? Style.space(20) : 0)
     : 0
-  implicitHeight: settingsOpen ? header.height + settingsPage.implicitHeight : chromeHeight + Math.max(gridHeight, previewOpen ? Style.space(300) : Style.space(200))
+  implicitHeight: pageOpen ? header.height + (helpOpen ? helpPage.implicitHeight : settingsPage.implicitHeight) : chromeHeight + Math.max(gridHeight, previewOpen ? Style.space(300) : Style.space(200))
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -62,7 +66,7 @@ Item {
 
   // ---- keyboard: the host forwards keys here once the card has been clicked into
   function moveFocus(dx, dy) {
-    if (!browsing || !store || store.count === 0 || settingsOpen) return
+    if (!browsing || !store || store.count === 0 || pageOpen) return
     keyNav = true
     if (previewOpen) {          // in a preview, left and right step through the files
       if (dx !== 0) stepPreview(dx < 0 ? -1 : 1)
@@ -72,7 +76,7 @@ Item {
     grid.positionViewAtIndex(focusIndex, GridView.Contain)
   }
   function activateFocus() {
-    if (!browsing || !store || settingsOpen) return
+    if (!browsing || !store || pageOpen) return
     if (previewOpen) { closePreview(); return }
     var i = Model.spaceTarget(keyNav, focusIndex, hoverIndex, store.count)
     if (i < 0) return
@@ -80,8 +84,8 @@ Item {
     if (row.dir) store.openFolder(row.q)
     else openPreview(i)
   }
-  function goUp() { if (store && browsing && !settingsOpen && !previewOpen) store.goUp() }
-  function eject() { if (store && !settingsOpen) store.startEject() }
+  function goUp() { if (store && browsing && !pageOpen && !previewOpen) store.goUp() }
+  function eject() { if (store && !pageOpen) store.startEject() }
 
   // ---- selection: files only, keyed by q so it survives the grid reusing its tiles
   property var selected: ({})
@@ -120,7 +124,7 @@ Item {
     if (!selAnchor) selAnchor = rows[i].q
   }
   function selectAll() {
-    if (!browsing || !store || !store.canDrag || settingsOpen || previewOpen) return
+    if (!browsing || !store || !store.canDrag || pageOpen || previewOpen) return
     selected = Model.selectAll(rowList())
   }
   // a plain click: the selection goes, and the click is where a range would start from
@@ -147,7 +151,7 @@ Item {
   property int previewIndex: -1          // row on show, -1 = closed
   property var previewInfo: null         // the helper's answer for it; null while it is read
   property int previewToken: 0
-  readonly property bool previewOpen: previewIndex >= 0 && browsing && !settingsOpen
+  readonly property bool previewOpen: previewIndex >= 0 && browsing && !pageOpen
   readonly property var previewRow: previewOpen && store && previewIndex < store.count ? store.model.get(previewIndex) : null
   property string previewPlace: ""       // "3 / 12", among the files of this folder
 
@@ -229,7 +233,7 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     height: Style.space(30)
-    readonly property bool showDrive: root.screen !== "none" && !root.settingsOpen
+    readonly property bool showDrive: root.screen !== "none" && !root.pageOpen
 
     Text {
       id: driveIcon
@@ -246,7 +250,7 @@ Item {
       anchors.left: driveIcon.right
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - ejectBtn.width - gear.width - Style.space(40)))
+      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - ejectBtn.width - gear.width - helpBtn.width - Style.space(40)))
       text: root.name
       textFormat: Text.PlainText
       elide: Text.ElideRight
@@ -284,20 +288,47 @@ Item {
           font.pixelSize: Style.font.caption
         }
       }
+      HoverHandler { id: badgeHover }
+      PanelToolTip {
+        visible: badgeHover.hovered
+        text: root.volume && root.volume.camera ? strings.t("readonly.tip") : strings.t("readonly.tip.other")
+        width: Math.min(implicitWidth, Style.space(240))
+      }
     }
-    // title of the settings page, and the gear that opens and closes it
+    // title of the settings or help page, and the buttons that open and close them
     Text {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      anchors.right: gear.left
-      visible: root.settingsOpen
-      text: strings.t("settings.title")
+      anchors.right: helpBtn.left
+      visible: root.pageOpen
+      text: root.helpOpen ? strings.t("help.title") : strings.t("settings.title")
       textFormat: Text.PlainText
       elide: Text.ElideRight
       color: root.ink
       font.family: Style.font.family
       font.pixelSize: Style.font.subtitle
       font.bold: true
+    }
+    Rectangle {
+      id: helpBtn
+      anchors.right: gear.left
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(26)
+      height: Style.space(26)
+      radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+      color: helpHover.hovered ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
+      Text {
+        anchors.centerIn: parent
+        text: root.helpOpen ? "\u{F0156}" : "\u{F02D7}"
+        color: root.helpOpen ? Commons.Color.accent : root.dim
+        font.family: Style.font.family
+        font.pixelSize: Style.font.icon
+      }
+      HoverHandler { id: helpHover; cursorShape: Qt.PointingHandCursor }
+      TapHandler { onTapped: root.helpOpen = !root.helpOpen }
+      PanelToolTip { visible: helpHover.hovered; text: strings.t("help.tip") }
+      Accessible.role: Accessible.Button
+      Accessible.name: strings.t("help.tip")
     }
     Rectangle {
       id: gear
@@ -316,10 +347,13 @@ Item {
       }
       HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
       TapHandler { onTapped: root.settingsOpen = !root.settingsOpen }
+      PanelToolTip { visible: gearHover.hovered; text: strings.t("settings.title") }
+      Accessible.role: Accessible.Button
+      Accessible.name: strings.t("settings.title")
     }
     Rectangle {
       id: ejectBtn
-      anchors.right: gear.left
+      anchors.right: helpBtn.left
       anchors.verticalCenter: parent.verticalCenter
       visible: header.showDrive && root.browsing && !!root.store && !root.store.removed
       width: visible ? Style.space(26) : 0
@@ -336,6 +370,7 @@ Item {
       }
       HoverHandler { id: ejectHover; cursorShape: Qt.PointingHandCursor }
       TapHandler { enabled: !ejectBtn.working; onTapped: root.eject() }
+      PanelToolTip { visible: ejectHover.hovered; text: strings.t("eject.button") }
       Accessible.role: Accessible.Button
       Accessible.name: strings.t("eject.button")
     }
@@ -361,7 +396,7 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     spacing: Style.space(4)
-    visible: !root.settingsOpen && !!root.store && root.store.showTabs && root.screen !== "ejected"
+    visible: !root.pageOpen && !!root.store && root.store.showTabs && root.screen !== "ejected"
     height: visible ? Style.space(26) : 0
 
     Repeater {
@@ -431,7 +466,7 @@ Item {
     width: parent.width
     clip: true
     height: visible ? Style.space(26) : 0
-    visible: !root.settingsOpen && root.browsing && root.store && root.store.crumbs.length > 1
+    visible: !root.pageOpen && root.browsing && root.store && root.store.crumbs.length > 1
     spacing: Style.space(2)
 
     Repeater {
@@ -487,7 +522,7 @@ Item {
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
-    visible: !root.settingsOpen && root.ejectState !== "safe" && (root.store ? root.store.removed : false)
+    visible: !root.pageOpen && root.ejectState !== "safe" && (root.store ? root.store.removed : false)
     height: visible ? bannerRow.implicitHeight + Style.space(16) : 0
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
     readonly property bool unsafe: root.store && root.store.removedInfo ? root.store.removedInfo.unsafe === true : false
@@ -547,7 +582,7 @@ Item {
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
-    visible: !root.settingsOpen && !banner.visible && (root.ejectState === "busy" || root.ejectState === "failed")
+    visible: !root.pageOpen && !banner.visible && (root.ejectState === "busy" || root.ejectState === "failed")
     height: visible ? busyColumn.implicitHeight + Style.space(16) : 0
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
     readonly property var who: root.store && root.store.ejectError
@@ -859,6 +894,83 @@ Item {
       hint: strings.t("error.hint")
       action: strings.t("error.retry")
       onActed: root.store.retryMount()
+    }
+  }
+
+  // ---- help page: what the mouse and keyboard do, and what the card does. Opened by the "?".
+  Item {
+    id: helpPage
+    anchors.top: header.bottom
+    anchors.topMargin: Style.space(4)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    visible: root.helpOpen
+    implicitHeight: helpColumn.implicitHeight + Style.space(8)
+
+    Rectangle { anchors.fill: parent; color: Commons.Color.popups.background }
+    MouseArea { anchors.fill: parent }
+
+    readonly property var mouseRows: [["help.click", "help.click.d"], ["help.ctrlClick", "help.ctrlClick.d"],
+      ["help.shiftClick", "help.shiftClick.d"], ["help.drag", "help.drag.d"]]
+    readonly property var keyRows: [["help.arrows", "help.arrows.d"], ["help.enter", "help.enter.d"],
+      ["help.backspace", "help.backspace.d"], ["help.ctrlA", "help.ctrlA.d"], ["help.ctrlTab", "help.ctrlTab.d"],
+      ["help.ctrlE", "help.ctrlE.d"], ["help.esc", "help.esc.d"]]
+    readonly property var aboutLines: ["help.about.order", "help.about.camera", "help.about.drag", "help.about.eject"]
+
+    Column {
+      id: helpColumn
+      width: parent.width
+      spacing: Style.space(4)
+
+      Text {
+        text: strings.t("help.mouse")
+        color: Commons.Color.accent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+      Repeater {
+        model: helpPage.mouseRows
+        delegate: Row {
+          required property var modelData
+          width: helpColumn.width
+          spacing: Style.space(8)
+          Text { width: Style.space(96); text: strings.t(modelData[0]); wrapMode: Text.Wrap; color: root.ink; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
+          Text { width: parent.width - Style.space(104); text: strings.t(modelData[1]); wrapMode: Text.Wrap; color: root.dim; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
+        }
+      }
+      Item { width: 1; height: Style.space(6) }
+      Text {
+        text: strings.t("help.keys")
+        color: Commons.Color.accent
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+      Repeater {
+        model: helpPage.keyRows
+        delegate: Row {
+          required property var modelData
+          width: helpColumn.width
+          spacing: Style.space(8)
+          Text { width: Style.space(96); text: strings.t(modelData[0]); wrapMode: Text.Wrap; color: root.ink; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall; font.bold: true }
+          Text { width: parent.width - Style.space(104); text: strings.t(modelData[1]); wrapMode: Text.Wrap; color: root.dim; font.family: Style.font.family; font.pixelSize: Style.font.bodySmall }
+        }
+      }
+      Item { width: 1; height: Style.space(6) }
+      Repeater {
+        model: helpPage.aboutLines
+        delegate: Text {
+          required property string modelData
+          width: helpColumn.width
+          text: strings.t(modelData)
+          wrapMode: Text.Wrap
+          color: root.dim
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
     }
   }
 

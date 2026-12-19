@@ -113,6 +113,8 @@ function build(dir) {
     { file: "27-selected-with-focus-ring", screen: "browse", volume: usb("TRAVEL_USB"), path: "Trip/Day 2",
       items: folders(["Sunset", "Raw"]).concat([photo("panorama.jpg", dir, 2), photo("market.jpg", dir, 4), photo("harbour.jpg", dir, 5),
         photo("dock.jpg", dir, 1)]), selected: [2, 3, 4], focus: 3 },
+    { file: "28-help", help: true, screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir) },
+    { file: "28-help-light", theme: "light", help: true, screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir) },
     { file: "15-light-no-drive", theme: "light", screen: "none" },
     { file: "16-light-usb-readonly-folders", theme: "light", screen: "browse", volume: usb("TRAVEL_USB", true), path: "Trip/Day 2",
       items: folders(["Sunset", "Raw"]).concat([photo("panorama.jpg", dir, 2), photo("market.jpg", dir, 4)]) }
