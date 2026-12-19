@@ -641,7 +641,7 @@ Item {
       cellWidth: root.cell
       cellHeight: root.cell + Style.space(22)
       // two screens of thumbnails beyond the edge stay built, so a fast scroll has pictures ready
-      cacheBuffer: height * 2
+      cacheBuffer: Math.max(0, height * 2)
       boundsBehavior: Flickable.StopAtBounds
       reuseItems: true
       model: root.store ? root.store.model : null

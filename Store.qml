@@ -184,10 +184,6 @@ Item {
     if (id) select(id)
   }
 
-  function selectIndex(n) {      // Alt+1..9, 1-based
-    if (n >= 1 && n <= tabs.length && !tabs[n - 1].gone) select(tabs[n - 1].id)
-  }
-
   // Browse another inserted drive (a tab).
   function select(id) {
     if (id === currentId || !byId(id)) return

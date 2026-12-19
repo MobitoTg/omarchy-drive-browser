@@ -45,7 +45,7 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   with a breadcrumb.
 - Keys (once the card has been clicked into; an auto-dropped card never takes the keyboard): arrows
   (and h/j/k/l) move a focus ring over the tiles, Enter or Space opens a folder or a file's preview,
-  Backspace goes up, Ctrl+E ejects, Ctrl+Tab / Ctrl+Shift+Tab and Alt+1..9 switch drive tabs, Esc closes
+  Backspace goes up, Ctrl+E ejects, Ctrl+Tab / Ctrl+Shift+Tab switch drive tabs, Esc closes
   (the preview first, then the settings page).
 - Drive tabs appear when two or more drives are mounted: one per drive, a lock on read-only ones, each
   keeping its own folder and scroll position. The header eject acts on the current tab. Pulling the
@@ -66,7 +66,7 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   offers "Try again"; there is no lazy unmount.
 - Grid is virtualized, newest first; thumbnails are requested per batch, first screen first.
 - Only checkable live, not offscreen: the passive-focus override, a drag landing in a real app, eject
-  on a real card, the Ctrl+Tab and Alt+N shortcuts, and tabs with two real drives.
+  on a real card, the Ctrl+Tab shortcuts, and tabs with two real drives.
 
 ## Protocol
 

@@ -116,21 +116,12 @@ Panel {
         }
       }
 
-      // Drive tabs: Ctrl+Tab / Ctrl+Shift+Tab cycle, Alt+1..9 jump. Shortcuts, because the key
+      // Drive tabs: Ctrl+Tab / Ctrl+Shift+Tab cycle. Shortcuts, because the key
       // catcher sends every Tab to the panel switcher. Only live with two drives and the keyboard.
       readonly property bool tabKeys: root.opened && !root.passive && !!root.store && root.store.showTabs && !view.settingsOpen
       Shortcut { sequence: "Ctrl+Tab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(1) }
       Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(-1) }
       Shortcut { sequence: "Ctrl+Backtab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(-1) }
-      Repeater {
-        model: 9
-        delegate: Shortcut {
-          required property int index
-          sequence: "Alt+" + (index + 1)
-          enabled: keys.tabKeys
-          onActivated: root.store.selectIndex(index + 1)
-        }
-      }
 
       // two-way: the gear sets it inside the card, Esc and closing set it here
       Binding { target: view; property: "settingsOpen"; value: root.settingsOpen }
