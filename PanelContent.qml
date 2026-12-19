@@ -1,0 +1,331 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import "Model.js" as Model
+
+// Everything inside the drive card. A plain Item that only talks to `store`, so the same
+// file renders in the shell and in the offscreen previews (tools/preview.sh).
+Item {
+  id: root
+
+  property var store: null
+  readonly property real cellTarget: Style.space(104)
+  readonly property int gridWidth: width - Style.space(4)
+  readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
+  readonly property real cell: Math.floor(gridWidth / columns)
+  readonly property color ink: Commons.Color.popups.text
+  readonly property color dim: Commons.Util.alpha(ink, 0.62)
+  readonly property string screen: store ? store.screen : "none"
+  readonly property var volume: store ? (store.volume || store.lastVolume) : null
+  readonly property bool browsing: screen === "browse"
+  readonly property string name: store ? store.volumeName : ""
+
+  implicitWidth: Style.space(520)
+  implicitHeight: Style.space(440)
+
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function itemsText(n) {
+    return strings.tn("items.count", n).arg(Commons.I18n.formatNumber(n))
+  }
+
+  function scrollRows(n) {
+    var max = Math.max(0, grid.contentHeight - grid.height)
+    grid.contentY = Math.max(0, Math.min(max, grid.contentY + n * grid.cellHeight * 0.5))
+  }
+
+  // ---- header: which drive, whether it is read-only, how much is in this folder
+  Item {
+    id: header
+    anchors.left: parent.left
+    anchors.right: parent.right
+    height: Style.space(30)
+    visible: root.screen !== "none"
+
+    Text {
+      id: driveIcon
+      anchors.verticalCenter: parent.verticalCenter
+      text: Model.driveGlyph(root.volume ? root.volume.camera : false)
+      color: Commons.Color.accent
+      font.family: Style.font.family
+      font.pixelSize: Style.font.iconLarge
+    }
+    Text {
+      id: driveName
+      anchors.left: driveIcon.right
+      anchors.leftMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - Style.space(40))
+      text: root.name
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: root.ink
+      font.family: Style.font.family
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+    }
+    Rectangle {
+      id: badge
+      visible: root.volume ? root.volume.readonly === true : false
+      anchors.left: driveName.right
+      anchors.leftMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      width: visible ? badgeRow.implicitWidth + Style.space(14) : 0
+      height: Style.space(20)
+      radius: Style.cornerRadius > 0 ? height / 2 : 0
+      color: Commons.Util.alpha(Commons.Color.warning, 0.16)
+      border.width: 1
+      border.color: Commons.Util.alpha(Commons.Color.warning, 0.5)
+      Row {
+        id: badgeRow
+        anchors.centerIn: parent
+        spacing: Style.space(4)
+        Text {
+          text: "\u{F033E}"
+          color: Commons.Color.warning
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
+        Text {
+          text: strings.t("readonly.badge")
+          color: root.ink
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+    Text {
+      id: countText
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      visible: root.browsing && root.store && root.store.count > 0
+      text: root.store ? root.itemsText(root.store.count) : ""
+      color: root.dim
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
+  }
+
+  // ---- breadcrumb: root, then each folder; every step is a way back up
+  Row {
+    id: crumbRow
+    anchors.top: header.bottom
+    anchors.topMargin: Style.space(2)
+    anchors.left: parent.left
+    height: visible ? Style.space(26) : 0
+    visible: root.browsing && root.store && root.store.crumbs.length > 1
+    spacing: Style.space(2)
+
+    Repeater {
+      model: root.store ? root.store.crumbs : []
+      delegate: Row {
+        id: crumb
+        required property var modelData
+        required property int index
+        readonly property bool last: index === root.store.crumbs.length - 1
+        height: crumbRow.height
+        spacing: Style.space(2)
+
+        Text {
+          visible: crumb.index > 0
+          anchors.verticalCenter: parent.verticalCenter
+          text: "›"
+          color: root.dim
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+        Rectangle {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.min(crumbText.implicitWidth, Style.space(150)) + Style.space(12)
+          height: Style.space(22)
+          radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+          color: crumbTap.hovered && !crumb.last ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
+          Text {
+            id: crumbText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, Style.space(150))
+            text: crumb.modelData.name
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: crumb.last ? root.ink : root.dim
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            font.bold: crumb.last
+          }
+          HoverHandler { id: crumbTap; cursorShape: crumb.last ? Qt.ArrowCursor : Qt.PointingHandCursor }
+          TapHandler { enabled: !crumb.last; onTapped: root.store.goTo(crumb.modelData.q) }
+        }
+      }
+    }
+  }
+
+  // ---- "<drive> was removed": what was on screen stays, the way out is one click
+  Rectangle {
+    id: banner
+    anchors.top: crumbRow.visible ? crumbRow.bottom : header.bottom
+    anchors.topMargin: Style.space(4)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    visible: root.store ? root.store.removed : false
+    height: visible ? bannerRow.implicitHeight + Style.space(16) : 0
+    radius: Style.cornerRadius > 0 ? Style.space(6) : 0
+    readonly property bool unsafe: root.store && root.store.removedInfo ? root.store.removedInfo.unsafe === true : false
+    readonly property color tone: unsafe ? Commons.Color.urgent : Commons.Color.warning
+    color: Commons.Util.alpha(tone, 0.14)
+    border.width: 1
+    border.color: Commons.Util.alpha(tone, 0.5)
+
+    Row {
+      id: bannerRow
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.margins: Style.space(8)
+      spacing: Style.space(8)
+      Text {
+        id: bannerIcon
+        text: "\u{F0026}"
+        color: banner.tone
+        font.family: Style.font.family
+        font.pixelSize: Style.font.icon
+      }
+      Text {
+        width: parent.width - bannerIcon.width - dismiss.width - parent.spacing * 2
+        text: (banner.unsafe ? strings.t("removed.unsafe") : strings.t("removed.banner"))
+          .arg(root.store && root.store.removedInfo ? root.store.removedInfo.name : root.name)
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: root.ink
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+      }
+      Rectangle {
+        id: dismiss
+        width: dismissText.implicitWidth + Style.space(16)
+        height: Style.space(22)
+        radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+        color: dismissTap.hovered ? Style.hoverFillFor(root.ink, Commons.Color.accent) : Commons.Util.alpha(root.ink, 0.08)
+        Text {
+          id: dismissText
+          anchors.centerIn: parent
+          text: strings.t("removed.dismiss")
+          color: root.ink
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+        HoverHandler { id: dismissTap; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: root.store.dismissRemoved() }
+      }
+    }
+  }
+
+  // ---- body
+  Item {
+    id: body
+    anchors.top: banner.visible ? banner.bottom : (crumbRow.visible ? crumbRow.bottom : header.bottom)
+    anchors.topMargin: Style.space(4)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+
+    GridView {
+      id: grid
+      anchors.fill: parent
+      visible: root.browsing
+      clip: true
+      cellWidth: root.cell
+      cellHeight: root.cell + Style.space(22)
+      // two screens of thumbnails beyond the edge stay built, so a fast scroll has pictures ready
+      cacheBuffer: height * 2
+      boundsBehavior: Flickable.StopAtBounds
+      reuseItems: true
+      model: root.store ? root.store.model : null
+      delegate: Tile {
+        width: grid.cellWidth
+        height: grid.cellHeight
+        onActivated: function(q, dir) { if (dir) root.store.openFolder(q) }
+      }
+    }
+
+    // reading the folder
+    Text {
+      anchors.centerIn: parent
+      visible: root.browsing && root.store.listing && root.store.count === 0
+      text: strings.t("folder.loading")
+      color: root.dim
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
+
+    // the folder has nothing in it
+    Message {
+      visible: root.browsing && root.store && !root.store.listing && root.store.count === 0
+        && !root.store.listError && !root.store.removed
+      glyph: "\u{F024B}"
+      title: strings.t("folder.empty")
+    }
+
+    Message {
+      visible: root.browsing && root.store && !!root.store.listError && !root.store.removed
+      glyph: "\u{F0026}"
+      tone: Commons.Color.urgent
+      title: strings.t("listError.title")
+      hint: strings.t("listError.hint")
+      action: strings.t("error.retry")
+      onActed: root.store.retry()
+    }
+
+    Text {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      visible: root.browsing && root.store.truncated
+      horizontalAlignment: Text.AlignHCenter
+      text: strings.t("folder.truncated")
+      color: root.dim
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+    }
+
+    Message {
+      visible: root.screen === "none"
+      glyph: "\u{F0553}"
+      title: strings.t("none.title")
+      hint: strings.t("none.hint")
+    }
+
+    Message {
+      visible: root.screen === "mounting"
+      glyph: Model.driveGlyph(root.volume ? root.volume.camera : false)
+      title: strings.t("mounting.title").arg(root.name)
+      hint: strings.t("mounting.hint")
+    }
+
+    Message {
+      visible: root.screen === "unsupported"
+      glyph: "\u{F0026}"
+      tone: Commons.Color.warning
+      title: strings.t("unsupported.title")
+      hint: (root.volume && root.volume.fstype ? strings.t("unsupported.format").arg(root.volume.fstype) : strings.t("unsupported.generic"))
+        + " " + strings.t("unsupported.hint")
+    }
+
+    Message {
+      visible: root.screen === "locked"
+      glyph: "\u{F033E}"
+      tone: Commons.Color.warning
+      title: strings.t("locked.title").arg(root.name)
+      hint: strings.t("locked.hint")
+    }
+
+    Message {
+      visible: root.screen === "error"
+      glyph: "\u{F0026}"
+      tone: Commons.Color.urgent
+      title: strings.t("error.title").arg(root.name)
+      hint: strings.t("error.hint")
+      action: strings.t("error.retry")
+      onActed: root.store.retryMount()
+    }
+  }
+}
