@@ -176,6 +176,41 @@ class ServiceTests(unittest.TestCase):
         v = h.svc.vols["uuid:AAAA-1111"]
         self.assertEqual(h.svc.thumb(v, "phone.jpg")["status"], "decode")
 
+    def test_preview_jpg_cr2_and_none(self):
+        self.h = h = Harness()
+        big = fx.mini_jpeg(5184, 3456, pad=3000)
+        files = {"a.jpg": fx.make_jpg(orient=6), "b.cr2": fx.make_cr2(orient=8, strip=big),
+                 "c.cr2": fx.make_cr2(), "d.txt": b"hi", "e.heic": b"x" * 64}
+        for n, data in files.items():
+            with open(os.path.join(h.root, n), "wb") as f:
+                f.write(data)
+        os.mkdir(os.path.join(h.root, "dir"))
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        pv = lambda q: h.call("preview", vol="uuid:AAAA-1111", q=q)
+        r = pv("a.jpg")                                         # JPG: the UI decodes the file itself
+        self.assertEqual((r["status"], r["orient"], r["path"]), ("original", 6, os.path.join(h.root, "a.jpg")))
+        r = pv("b.cr2")                                         # CR2: the embedded full-size JPEG from IFD0
+        self.assertEqual((r["status"], r["orient"], r["w"], r["h"]), ("ok", 8, 5184, 3456))
+        with open(r["path"], "rb") as f:
+            self.assertEqual(f.read(), big)
+        self.assertEqual(pv("d.txt")["status"], "none")          # nothing to show: a glyph and the name
+        self.assertEqual(pv("e.heic")["reason"], "no-decoder")
+        self.assertEqual(pv("dir")["reason"], "not-a-file")
+        self.assertEqual(pv("d.txt")["name"], "d.txt")
+        for q in ("../x", "/etc/passwd"):
+            self.assertEqual(pv(q)["error"]["code"], "bad_path")
+
+    def test_preview_of_a_pulled_drive_is_gone(self):
+        self.h = h = Harness()
+        with open(os.path.join(h.root, "a.jpg"), "wb") as f:
+            f.write(fx.make_jpg())
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.present = False
+        h.svc.refresh()
+        self.assertEqual(h.call("preview", vol="uuid:AAAA-1111", q="a.jpg")["error"]["code"], "gone")
+
     def test_hostile_q_is_refused(self):
         self.h = h = Harness()
         h.call("hello")
