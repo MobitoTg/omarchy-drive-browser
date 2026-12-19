@@ -40,13 +40,13 @@ Item {
   // Tall and narrow, hung under the bar: as high as the folder needs, and the host caps it (then
   // the grid scrolls). Status screens and a folder still being read get a fixed airy height.
   implicitWidth: Style.space(312)
-  readonly property real chromeHeight: header.height + (settingsOpen ? 0 : (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
+  readonly property real chromeHeight: header.height + (settingsOpen ? 0 : (tabRow.visible ? tabRow.height + Style.space(2) : 0) + (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
     + (banner.visible ? banner.height + Style.space(4) : 0)
     + (busyBanner.visible ? busyBanner.height + Style.space(4) : 0) + Style.space(4))
   readonly property real gridHeight: browsing && store && store.count > 0
     ? Math.ceil(store.count / columns) * grid.cellHeight + (store.truncated ? Style.space(20) : 0)
     : 0
-  implicitHeight: settingsOpen ? header.height + settingsPage.implicitHeight : chromeHeight + Math.max(gridHeight, Style.space(200))
+  implicitHeight: settingsOpen ? header.height + settingsPage.implicitHeight : chromeHeight + Math.max(gridHeight, previewOpen ? Style.space(300) : Style.space(200))
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -58,20 +58,94 @@ Item {
   function moveFocus(dx, dy) {
     if (!browsing || !store || store.count === 0 || settingsOpen) return
     keyNav = true
+    if (previewOpen) {          // in a preview, left and right step through the files
+      if (dx !== 0) stepPreview(dx < 0 ? -1 : 1)
+      return
+    }
     focusIndex = Model.moveIndex(focusIndex, dx, dy, columns, store.count)
     grid.positionViewAtIndex(focusIndex, GridView.Contain)
   }
   function activateFocus() {
     if (!keyNav || !browsing || !store || focusIndex < 0 || focusIndex >= store.count) return
+    if (previewOpen) { closePreview(); return }
     var row = store.model.get(focusIndex)
     if (row.dir) store.openFolder(row.q)
+    else openPreview(focusIndex)
   }
-  function goUp() { if (store && browsing && !settingsOpen) store.goUp() }
+  function goUp() { if (store && browsing && !settingsOpen && !previewOpen) store.goUp() }
   function eject() { if (store && !settingsOpen) store.startEject() }
+
+  // ---- Space preview: one file large, inside the card
+  property int previewIndex: -1          // row on show, -1 = closed
+  property var previewInfo: null         // the helper's answer for it; null while it is read
+  property int previewToken: 0
+  readonly property bool previewOpen: previewIndex >= 0 && browsing && !settingsOpen
+  readonly property var previewRow: previewOpen && store && previewIndex < store.count ? store.model.get(previewIndex) : null
+  property string previewPlace: ""       // "3 / 12", among the files of this folder
+
+  function openPreview(i) {
+    if (!store || !store.canPreview || i < 0 || i >= store.count) return
+    var row = store.model.get(i)
+    if (row.dir) return
+    focusIndex = i
+    grid.positionViewAtIndex(i, GridView.Contain)
+    previewIndex = i
+    previewInfo = null
+    var t = ++previewToken
+    var vol = store.currentId
+    var asked = store.preview(vol, row.q, function(r) {
+      // an answer for a file we have already left, or a drive we have left, is dropped
+      if (t !== root.previewToken || root.previewIndex !== i) return
+      root.previewInfo = r.ok === false ? { status: "none", reason: "unreadable" } : r
+    })
+    if (asked < 0) previewInfo = { status: "none", reason: "unreadable" }
+    placePreview()
+  }
+  function closePreview() {
+    previewToken++
+    previewIndex = -1
+    previewInfo = null
+  }
+  function stepPreview(dir) {
+    var n = Model.nextFile(previewIndex, dir, store.count, function(i) { return store.model.get(i).dir })
+    if (n >= 0) openPreview(n)
+  }
+  function placePreview() {
+    if (!store || previewIndex < 0) { previewPlace = ""; return }
+    var files = 0, at = 0
+    for (var i = 0; i < store.count; i++) {
+      if (store.model.get(i).dir) continue
+      files++
+      if (i <= previewIndex) at = files
+    }
+    previewPlace = at + " / " + files
+  }
+  Connections {
+    target: root.store
+    // leaving the folder or the drive, or the drive going away, ends the preview
+    function onPathChanged() { root.closePreview() }
+    function onCurrentIdChanged() { root.closePreview() }
+    function onCanPreviewChanged() { if (!root.store.canPreview) root.closePreview() }
+  }
   // a new folder starts at its first tile for someone using the keys, and at none for the mouse
   Connections {
     target: root.store
     function onPathChanged() { root.focusIndex = root.keyNav ? 0 : -1 }
+  }
+
+  // a tab comes back where it was left: once its folder has listed, scroll to the saved place
+  property bool restoring: false
+  Connections {
+    target: root.store
+    function onListingChanged() {
+      if (root.store.listing || root.store.restoreScrollY < 0) return
+      var y = root.store.restoreScrollY
+      root.store.restoreScrollY = -1
+      root.restoring = true
+      grid.contentY = Math.max(0, Math.min(y, grid.contentHeight - grid.height))
+      root.restoring = false
+      root.store.scrollY = grid.contentY
+    }
   }
 
   function scrollRows(n) {
@@ -208,10 +282,79 @@ Item {
     }
   }
 
+  // ---- drive tabs: only with two or more drives in. A pulled drive stays as a grey tab until closed.
+  Row {
+    id: tabRow
+    anchors.top: header.bottom
+    anchors.topMargin: Style.space(2)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    spacing: Style.space(4)
+    visible: !root.settingsOpen && !!root.store && root.store.showTabs && root.screen !== "ejected"
+    height: visible ? Style.space(26) : 0
+
+    Repeater {
+      model: root.store ? root.store.tabs : []
+      delegate: Rectangle {
+        id: tab
+        required property var modelData
+        required property int index
+        readonly property bool gone: modelData.gone
+        width: (tabRow.width - tabRow.spacing * (root.store.tabs.length - 1)) / root.store.tabs.length
+        height: tabRow.height
+        radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+        opacity: gone ? 0.5 : 1
+        color: modelData.current ? Commons.Util.alpha(Commons.Color.accent, 0.16)
+          : (tabHover.hovered && !gone ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent")
+        border.width: modelData.current ? 1 : 0
+        border.color: Commons.Util.alpha(Commons.Color.accent, 0.5)
+
+        Row {
+          anchors.centerIn: parent
+          width: Math.min(implicitWidth, parent.width - Style.space(10))
+          spacing: Style.space(4)
+          Text {
+            id: tabIcon
+            anchors.verticalCenter: parent.verticalCenter
+            text: Model.driveGlyph(tab.modelData.camera)
+            color: tab.modelData.current && !tab.gone ? Commons.Color.accent : root.dim
+            font.family: Style.font.family
+            font.pixelSize: Style.font.icon
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, tab.width - tabIcon.width - tabLock.width - Style.space(24))
+            text: tab.modelData.name
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: tab.modelData.current ? root.ink : root.dim
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            font.bold: tab.modelData.current
+          }
+          Text {
+            id: tabLock
+            anchors.verticalCenter: parent.verticalCenter
+            visible: tab.modelData.readonly
+            width: visible ? implicitWidth : 0
+            text: "\u{F033E}"
+            color: Commons.Color.warning
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
+        }
+        HoverHandler { id: tabHover; cursorShape: tab.gone || tab.modelData.current ? Qt.ArrowCursor : Qt.PointingHandCursor }
+        TapHandler { enabled: !tab.gone && !tab.modelData.current; onTapped: root.store.select(tab.modelData.id) }
+        Accessible.role: Accessible.PageTab
+        Accessible.name: tab.modelData.name
+      }
+    }
+  }
+
   // ---- breadcrumb: root, then each folder; every step is a way back up
   Row {
     id: crumbRow
-    anchors.top: header.bottom
+    anchors.top: tabRow.visible ? tabRow.bottom : header.bottom
     anchors.topMargin: Style.space(2)
     anchors.left: parent.left
     width: parent.width
@@ -269,7 +412,7 @@ Item {
   // ---- "<drive> was removed": what was on screen stays, the way out is one click
   Rectangle {
     id: banner
-    anchors.top: crumbRow.visible ? crumbRow.bottom : header.bottom
+    anchors.top: crumbRow.visible ? crumbRow.bottom : (tabRow.visible ? tabRow.bottom : header.bottom)
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
@@ -329,7 +472,7 @@ Item {
   // ---- "<drive> is still in use": the folder stays; what holds it is named, then one more try
   Rectangle {
     id: busyBanner
-    anchors.top: crumbRow.visible ? crumbRow.bottom : header.bottom
+    anchors.top: crumbRow.visible ? crumbRow.bottom : (tabRow.visible ? tabRow.bottom : header.bottom)
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
@@ -413,7 +556,7 @@ Item {
   // ---- body
   Item {
     id: body
-    anchors.top: busyBanner.visible ? busyBanner.bottom : (banner.visible ? banner.bottom : (crumbRow.visible ? crumbRow.bottom : header.bottom))
+    anchors.top: busyBanner.visible ? busyBanner.bottom : (banner.visible ? banner.bottom : (crumbRow.visible ? crumbRow.bottom : (tabRow.visible ? tabRow.bottom : header.bottom)))
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
@@ -431,6 +574,7 @@ Item {
       boundsBehavior: Flickable.StopAtBounds
       reuseItems: true
       model: root.store ? root.store.model : null
+      onContentYChanged: if (root.store && !root.restoring) root.store.scrollY = contentY
       delegate: Tile {
         width: grid.cellWidth
         height: grid.cellHeight
@@ -482,6 +626,97 @@ Item {
       color: root.dim
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
+    }
+
+    // ---- the preview: letterboxed in the card, picture upright by its EXIF orientation
+    Rectangle {
+      id: previewPane
+      anchors.fill: parent
+      visible: root.previewOpen
+      color: Commons.Color.popups.background
+      readonly property var info: root.previewInfo
+      readonly property bool shown: !!info && (info.status === "ok" || info.status === "original")
+      readonly property var turn: Model.orientation(info && info.orient ? info.orient : 1)
+      readonly property bool turned: turn.rot % 180 !== 0
+      MouseArea { anchors.fill: parent }   // nothing underneath reacts
+      TapHandler { onTapped: root.closePreview() }
+
+      Item {
+        id: stage
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: previewCaption.top
+        anchors.margins: Style.space(4)
+        clip: true
+
+        Image {
+          id: pic
+          visible: previewPane.shown && status === Image.Ready
+          anchors.centerIn: parent
+          // a quarter turn swaps the box the picture is fitted to
+          width: previewPane.turned ? stage.height : stage.width
+          height: previewPane.turned ? stage.width : stage.height
+          rotation: previewPane.turn.rot
+          transform: Scale { origin.x: pic.width / 2; origin.y: pic.height / 2; xScale: previewPane.turn.flip ? -1 : 1 }
+          source: previewPane.shown && root.previewOpen ? Model.fileUrl(previewPane.info.path) : ""
+          fillMode: Image.PreserveAspectFit
+          asynchronous: true
+          cache: false
+          autoTransform: false
+          sourceSize: Qt.size(Math.ceil(Math.max(stage.width, stage.height) * 2), Math.ceil(Math.max(stage.width, stage.height) * 2))
+        }
+
+        Text {
+          anchors.centerIn: parent
+          visible: root.previewOpen && (!previewPane.info || (previewPane.shown && pic.status === Image.Loading))
+          text: strings.t("preview.loading")
+          color: root.dim
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+
+        // nothing to show for this one: its glyph and name, plain
+        Message {
+          visible: root.previewOpen && !!previewPane.info
+            && (!previewPane.shown || pic.status === Image.Error)
+          glyph: root.previewRow ? Model.glyph(root.previewRow.kind, false) : ""
+          title: root.previewRow ? root.previewRow.name : ""
+          hint: !previewPane.info ? "" : (previewPane.info.reason === "no-decoder" ? strings.t("preview.noDecoder")
+            : (previewPane.info.reason === "unreadable" ? strings.t("preview.unreadable") : strings.t("preview.none")))
+        }
+      }
+
+      Item {
+        id: previewCaption
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Style.space(26)
+        Text {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(8)
+          anchors.right: placeText.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.previewRow ? root.previewRow.name : ""
+          textFormat: Text.PlainText
+          elide: Text.ElideMiddle
+          color: root.ink
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
+        Text {
+          id: placeText
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.previewPlace
+          color: root.dim
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
     }
 
     // the drive is being let go: the files stay put underneath until it says it is done

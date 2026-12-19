@@ -84,7 +84,7 @@ Panel {
       // None of this arrives until the card has been clicked into: a passive card has no keyboard.
       onMoveRequested: function(dx, dy) { view.moveFocus(dx, dy) }
       onActivateRequested: view.activateFocus()
-      onCloseRequested: if (root.settingsOpen) root.settingsOpen = false; else root.close()
+      onCloseRequested: if (view.previewOpen) view.closePreview(); else if (root.settingsOpen) root.settingsOpen = false; else root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t, modifiers) {
         if (t === "\b") view.goUp()
@@ -107,6 +107,22 @@ Panel {
           var v = {}
           v[key] = value
           root.persistSettings(v)
+        }
+      }
+
+      // Drive tabs: Ctrl+Tab / Ctrl+Shift+Tab cycle, Alt+1..9 jump. Shortcuts, because the key
+      // catcher sends every Tab to the panel switcher. Only live with two drives and the keyboard.
+      readonly property bool tabKeys: root.opened && !root.passive && !!root.store && root.store.showTabs && !view.settingsOpen
+      Shortcut { sequence: "Ctrl+Tab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(1) }
+      Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(-1) }
+      Shortcut { sequence: "Ctrl+Backtab"; enabled: keys.tabKeys; onActivated: root.store.selectOffset(-1) }
+      Repeater {
+        model: 9
+        delegate: Shortcut {
+          required property int index
+          sequence: "Alt+" + (index + 1)
+          enabled: keys.tabKeys
+          onActivated: root.store.selectIndex(index + 1)
         }
       }
 

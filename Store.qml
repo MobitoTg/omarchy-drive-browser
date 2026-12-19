@@ -37,6 +37,16 @@ Item {
   readonly property bool canDrag: !!volume && !removed && ejectState !== "ejecting" && ejectState !== "safe"
   readonly property bool canEject: !!volume && volume.state === "mounted" && !removed
     && ejectState !== "ejecting" && ejectState !== "safe"
+  // Opening a large preview follows the same rule as dragging: only while the drive is really there.
+  readonly property bool canPreview: canDrag
+  // One tab per mounted drive; the drive just pulled stays as a greyed tab until it is dismissed.
+  readonly property var tabs: Model.tabsFor(volumes, currentId,
+    removed && !byId(currentId) ? { name: lastName, camera: !!lastVolume && lastVolume.camera === true,
+                                    readonly: !!lastVolume && lastVolume.readonly === true } : null)
+  readonly property bool showTabs: tabs.length >= 2
+  property var tabState: ({})         // volume id -> {path, scrollY}, so a tab comes back as it was left
+  property real scrollY: 0            // reported by the panel; saved with the tab
+  property real restoreScrollY: -1    // asked of the panel once the folder has listed; -1 = none
   readonly property string screen: Model.screenFor(volume, volumeError, rows.count > 0 || removed)
 
   signal driveArrived(var volume)     // a drive appeared after startup; the panel may drop open
@@ -138,13 +148,15 @@ Item {
   // The first folder worth looking at: a camera card opens straight into its photos.
   function openCurrent() {
     var id = currentId
+    var saved = tabState[id]
     clearRows()
     path = ""
     listError = null
     open(id, function(r) {
       if (id !== root.currentId) return
       if (!r.ok) { root.listError = r.error; return }
-      root.browse(r.q || "")
+      if (saved && saved.path !== "") { root.restoreScrollY = saved.scrollY; root.browse(saved.path) }
+      else { root.restoreScrollY = -1; root.browse(r.q || "") }
     })
   }
 
@@ -153,10 +165,35 @@ Item {
   function goTo(q) { if (q !== path) browse(q) }
   function retry() { if (path !== "") browse(path); else openCurrent() }
 
-  // Hook for the drive tabs (M3+): browse another inserted drive.
+  // Remember where this tab is, to come back to it. A pulled drive has nothing to come back to.
+  function saveTab() {
+    if (!currentId || removed || !byId(currentId) || path === "") return
+    var t = Object.assign({}, tabState)
+    t[currentId] = { path: path, scrollY: scrollY }
+    tabState = t
+  }
+
+  function forgetGoneTabs(ids) {
+    var t = ({}), changed = false
+    for (var k in tabState) { if (ids[k]) t[k] = tabState[k]; else changed = true }
+    if (changed) tabState = t
+  }
+
+  function selectOffset(dir) {
+    var id = Model.nextTab(tabs, currentId, dir)
+    if (id) select(id)
+  }
+
+  function selectIndex(n) {      // Alt+1..9, 1-based
+    if (n >= 1 && n <= tabs.length && !tabs[n - 1].gone) select(tabs[n - 1].id)
+  }
+
+  // Browse another inserted drive (a tab).
   function select(id) {
-    if (id === currentId) return
+    if (id === currentId || !byId(id)) return
+    saveTab()
     if (group) cancel(currentId, group)
+    restoreScrollY = -1
     currentId = id
     ejectState = ""
     ejectError = null
@@ -222,10 +259,12 @@ Item {
     }
     if (arrivals.length > 0) {
       // a new drive replaces the one being looked at, including a removed one
+      saveTab()
       removed = false
       removedInfo = null
       ejectState = ""
       ejectError = null
+      restoreScrollY = -1
       currentId = arrivals[arrivals.length - 1].id
       browsedKey = ""
       volumeError = null
@@ -234,6 +273,7 @@ Item {
     } else if (!removed) {
       pickCurrent()
     }
+    forgetGoneTabs(ids)
     syncBrowse()
     for (var k = 0; k < arrivals.length; k++) driveArrived(arrivals[k])
   }

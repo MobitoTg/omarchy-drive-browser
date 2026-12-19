@@ -21,6 +21,12 @@ Item {
   property string ejectState: ""
   property var ejectError: null
   property bool canDrag: true
+  property bool canPreview: true
+  property var tabs: []
+  readonly property bool showTabs: tabs.length >= 2
+  property real scrollY: 0
+  property real restoreScrollY: -1
+  property string currentId: ""
 
   ListModel { id: rows }
 
@@ -38,4 +44,6 @@ Item {
   function startEject() {}
   function dismissEject() {}
   function dismissRemoved() {}
+  function select(id) {}
+  function preview(vol, q, cb) { return 1 }
 }

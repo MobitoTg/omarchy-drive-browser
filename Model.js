@@ -144,3 +144,40 @@ function holderSummary(holders, max) {
   }
   return { names: names.slice(0, max), more: Math.max(0, names.length - max) }
 }
+
+// The tab row: every mounted drive, plus the current one while it is being shown after it went
+// away (`ghost`: {name, camera, readonly}), greyed. Names are plain text.
+function tabsFor(volumes, currentId, ghost) {
+  var out = [], seen = false
+  for (var i = 0; i < (volumes || []).length; i++) {
+    var v = volumes[i]
+    if (v.state !== "mounted" && v.id !== currentId) continue
+    if (v.id === currentId) seen = true
+    out.push({ id: v.id, name: v.label || v.name || "", camera: v.camera === true,
+               readonly: v.readonly === true, gone: false, current: v.id === currentId })
+  }
+  if (!seen && ghost && currentId)
+    out.push({ id: currentId, name: ghost.name || "", camera: ghost.camera === true,
+               readonly: ghost.readonly === true, gone: true, current: true })
+  return out
+}
+
+// Ctrl+Tab and friends: the next live tab after `id` in `dir`, wrapping; "" when there is none.
+function nextTab(tabs, id, dir) {
+  var n = tabs.length
+  if (n < 2) return ""
+  var at = 0
+  for (var i = 0; i < n; i++) if (tabs[i].id === id) at = i
+  for (var k = 1; k <= n; k++) {
+    var t = tabs[(at + (dir < 0 ? -k : k) + n * k) % n]
+    if (!t.gone && t.id !== id) return t.id
+  }
+  return ""
+}
+
+// Left and Right in the preview: the next file (not folder) from `idx`, or -1 at the end.
+// `isDir(i)` answers for row i.
+function nextFile(idx, dir, n, isDir) {
+  for (var i = idx + dir; i >= 0 && i < n; i += dir) if (!isDir(i)) return i
+  return -1
+}

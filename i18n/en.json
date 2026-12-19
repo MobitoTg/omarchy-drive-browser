@@ -50,5 +50,9 @@
   "eject.busy.unknown": "Something is using it.",
   "eject.busy.retry": "Try again",
   "eject.busy.dismiss": "Not now",
-  "eject.failed": "%1 couldn't be ejected. Try again before you take it out."
+  "eject.failed": "%1 couldn't be ejected. Try again before you take it out.",
+  "preview.loading": "Loading",
+  "preview.none": "No preview for this file",
+  "preview.noDecoder": "This format can't be previewed here",
+  "preview.unreadable": "Can't be read"
 }

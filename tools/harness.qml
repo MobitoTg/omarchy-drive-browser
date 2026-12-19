@@ -74,10 +74,18 @@ ShellRoot {
     store.ejectState = sc.ejectState || ""
     store.ejectError = sc.ejectError || null
     store.listing = false
+    view.closePreview()
+    store.tabs = sc.tabs || []
+    store.canPreview = sc.removed !== true
     store.screen = sc.screen
     store.load(sc.items || [])
     view.keyNav = sc.focus !== undefined
     view.focusIndex = sc.focus !== undefined ? sc.focus : -1
+    if (sc.preview) {
+      view.previewIndex = sc.preview.index
+      view.previewInfo = sc.preview.info
+      view.placePreview()
+    }
     view.settingsOpen = sc.settings === true
     view.autoDrop = sc.autoDrop !== false
     view.alwaysShow = sc.alwaysShow === true

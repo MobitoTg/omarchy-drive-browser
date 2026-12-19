@@ -65,4 +65,22 @@ assert.strictEqual(M.moveIndex(3, 0, 0, 2, 0), -1)
 same(M.holderSummary([{ name: "vlc" }, { name: "vlc" }, { name: "mpv" }, { name: "a" }, { name: "b" }], 3), { names: ["vlc", "mpv", "a"], more: 1 })
 same(M.holderSummary([{ name: "x\u0007\ny" }, { name: "" }], 3), { names: ["xy"], more: 0 })
 same(M.holderSummary(null, 3), { names: [], more: 0 })
+// tabs
+const vols = [{ id: "a", label: "EOS", state: "mounted", camera: true, readonly: true },
+  { id: "b", label: "USB", state: "mounted" }, { id: "c", label: "X", state: "available" }]
+same(M.tabsFor(vols, "a", null).map(t => [t.id, t.current, t.gone]), [["a", true, false], ["b", false, false]])
+const gh = M.tabsFor([vols[1]], "a", { name: "EOS", camera: true, readonly: true })
+same(gh.map(t => [t.id, t.gone, t.readonly]), [["b", false, false], ["a", true, true]])
+same(M.tabsFor([], "", null), [])
+assert.strictEqual(M.nextTab(M.tabsFor(vols, "a", null), "a", 1), "b")
+assert.strictEqual(M.nextTab(M.tabsFor(vols, "a", null), "b", 1), "a")      // wraps
+assert.strictEqual(M.nextTab(M.tabsFor(vols, "a", null), "a", -1), "b")
+assert.strictEqual(M.nextTab(gh, "b", 1), "")                               // the greyed tab is not a stop
+assert.strictEqual(M.nextTab([], "", 1), "")
+// preview steps over folders
+const dirs = [true, false, false, true, false]
+assert.strictEqual(M.nextFile(1, 1, 5, i => dirs[i]), 2)
+assert.strictEqual(M.nextFile(2, 1, 5, i => dirs[i]), 4)
+assert.strictEqual(M.nextFile(4, 1, 5, i => dirs[i]), -1)
+assert.strictEqual(M.nextFile(1, -1, 5, i => dirs[i]), -1)
 console.log("model_test: ok")

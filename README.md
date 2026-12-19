@@ -3,8 +3,9 @@
 An Omarchy shell plugin (`mbito.drivedrop`): insert an SD card or USB drive, see its files as
 thumbnails, drag one out. MIT licensed.
 
-**Status: milestone M3.** The helper, `Store.qml`, the browsing panel, single-file drag out, keyboard
-navigation and the eject flow are done. Multi-select, Copy to, delete, tabs and preview come later.
+**Status: milestone M4 (v1 feature complete).** The helper, `Store.qml`, the browsing panel,
+single-file drag out, keyboard navigation, the eject flow, drive tabs and the Space preview are done.
+Left out of v1 on purpose: RAW+JPG pairing, multi-select, Copy to, pinned folders.
 
 ![Camera card](docs/previews/03-camera-grid.png)
 
@@ -43,8 +44,18 @@ navigation and the eject flow are done. Multi-select, Copy to, delete, tabs and 
 - A camera card opens into its picture folder; several `DCIM` subfolders show as a plain folder list
   with a breadcrumb.
 - Keys (once the card has been clicked into; an auto-dropped card never takes the keyboard): arrows
-  (and h/j/k/l) move a focus ring over the tiles, Enter or Space opens a folder, Backspace goes up,
-  Ctrl+E ejects, Esc closes (the settings page first).
+  (and h/j/k/l) move a focus ring over the tiles, Enter or Space opens a folder or a file's preview,
+  Backspace goes up, Ctrl+E ejects, Ctrl+Tab / Ctrl+Shift+Tab and Alt+1..9 switch drive tabs, Esc closes
+  (the preview first, then the settings page).
+- Drive tabs appear when two or more drives are mounted: one per drive, a lock on read-only ones, each
+  keeping its own folder and scroll position. The header eject acts on the current tab. Pulling the
+  drive being viewed greys its tab and shows the "was removed" banner (cached thumbnails stay, drag and
+  preview are off, the helper's jobs for it are cancelled; "removed without ejecting" only for
+  read-write mounts); Close switches to a remaining drive. A pulled drive that is not on screen just
+  loses its tab.
+- Space preview: the file large inside the card, letterboxed, upright by EXIF orientation. JPG is
+  decoded scaled to the card; CR2 shows its embedded full-size JPEG (never a raw decode); anything else
+  gets its glyph and name. Left and Right step through the folder's files, Space or Esc closes.
 - Drag a file tile out of the grid into any app: it offers `text/uri-list` (the file's own address,
   copy only; no plain-text path, which could smuggle a newline into a terminal). The card lets go of the
   keyboard and shrinks its window to the card while dragging, and closes when the gesture ends. Its
@@ -54,10 +65,8 @@ navigation and the eject flow are done. Multi-select, Copy to, delete, tabs and 
   "Safe to remove". If something holds the drive, the card names up to three processes (from /proc) and
   offers "Try again"; there is no lazy unmount.
 - Grid is virtualized, newest first; thumbnails are requested per batch, first screen first.
-- Hooks left for later milestones: `Tile.activated(q, dir)`, `Store.select(id)` (tabs), the
-  per-volume `removed` state.
-- Only checkable live, not offscreen: the passive-focus override, a drag landing in a real app, and
-  eject on a real card.
+- Only checkable live, not offscreen: the passive-focus override, a drag landing in a real app, eject
+  on a real card, the Ctrl+Tab and Alt+N shortcuts, and tabs with two real drives.
 
 ## Protocol
 
