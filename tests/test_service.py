@@ -206,6 +206,39 @@ class ServiceTests(unittest.TestCase):
         rm = h.events("volume.removed")
         self.assertTrue(rm and rm[-1]["ejected"] and not rm[-1]["unsafe"])
 
+    def test_eject_busy_then_try_again_succeeds(self):
+        self.h = h = Harness(camera=True)
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.unmount_error = "busy"
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertEqual(r["error"]["code"], "busy")
+        self.assertEqual(h.events("volume.removed"), [])            # still there, nothing was claimed
+        h.ud.unmount_error = None                                   # the holder let go
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertTrue(r["ok"] and r["safe_to_remove"])
+        self.assertEqual(h.ud.calls.count(("power_off",)), 1)       # only the successful try powers off
+
+    def test_eject_cancels_this_drives_jobs(self):
+        self.h = h = Harness(camera=True)
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        tok = h.svc.registry.new("uuid:AAAA-1111", "thumbs")
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertTrue(r["ok"])
+        self.assertTrue(tok.cancelled)
+
+    def test_eject_after_the_drive_is_pulled_reports_gone(self):
+        self.h = h = Harness(camera=True)
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.ud.present = False
+        h.svc.refresh()
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertEqual((r["ok"], r["error"]["code"]), (False, "gone"))
+        self.assertNotIn(("unmount",), h.ud.calls)                  # nothing was asked of udisks
+        self.assertNotIn(("power_off",), h.ud.calls)
+
     def test_pulled_drive_cancels_jobs_and_flags_unsafe_rw(self):
         self.h = h = Harness()
         h.call("hello")
