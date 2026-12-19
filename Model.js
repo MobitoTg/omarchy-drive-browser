@@ -181,3 +181,81 @@ function nextFile(idx, dir, n, isDir) {
   for (var i = idx + dir; i >= 0 && i < n; i += dir) if (!isDir(i)) return i
   return -1
 }
+
+// ---- selection. `sel` is a plain object used as a set of row keys (q); `items` are the rows of
+// the folder on screen, in order ({q, dir, uri}). Folders are never selectable. Every function
+// returns a new set and leaves its argument alone.
+
+function selCount(sel) {
+  var n = 0
+  for (var k in sel) if (sel[k]) n++
+  return n
+}
+
+function selectable(it) {
+  return !!it && !it.dir
+}
+
+// Ctrl+click: add the tile, or take it out when it is already in.
+function toggleSel(sel, items, i) {
+  var out = {}
+  for (var k in sel) if (sel[k]) out[k] = true
+  if (i < 0 || i >= items.length || !selectable(items[i])) return out
+  var q = items[i].q
+  if (out[q]) delete out[q]
+  else out[q] = true
+  return out
+}
+
+// Shift+click: every file between the anchor and the clicked tile, both ends included, in folder
+// order. Folders in between are skipped. With no anchor it is just the clicked tile.
+function rangeSel(items, anchor, i) {
+  var out = {}
+  if (i < 0 || i >= items.length) return out
+  var a = anchor >= 0 && anchor < items.length ? anchor : i
+  var lo = Math.min(a, i), hi = Math.max(a, i)
+  for (var j = lo; j <= hi; j++) if (selectable(items[j])) out[items[j].q] = true
+  return out
+}
+
+// Ctrl+A
+function selectAll(items) {
+  var out = {}
+  for (var i = 0; i < items.length; i++) if (selectable(items[i])) out[items[i].q] = true
+  return out
+}
+
+// Index of the row with this key, or -1.
+function indexOfQ(items, q) {
+  for (var i = 0; i < items.length; i++) if (items[i].q === q) return i
+  return -1
+}
+
+// What a drag from tile `i` carries: the whole selection when the tile is part of it, otherwise
+// just that tile (the selection is left alone). Always in folder order.
+function dragRows(items, sel, i) {
+  if (i < 0 || i >= items.length || !selectable(items[i])) return []
+  if (!sel[items[i].q]) return [items[i]]
+  var out = []
+  for (var j = 0; j < items.length; j++) if (selectable(items[j]) && sel[items[j].q]) out.push(items[j])
+  return out
+}
+
+// text/uri-list: one file:// URI per line, every line ended by CRLF. Rows without a real address
+// are left out. Never offered as plain text, which a terminal could take as typed commands.
+function uriList(rows) {
+  var s = ""
+  for (var i = 0; i < rows.length; i++)
+    if (typeof rows[i].uri === "string" && rows[i].uri.indexOf("file:///") === 0 && !/[\r\n]/.test(rows[i].uri))
+      s += rows[i].uri + "\r\n"
+  return s
+}
+
+// Which tile Space acts on. After arrow keys it is the ringed one. Otherwise the tile under the
+// mouse, else the one last clicked. -1 when there is none.
+function spaceTarget(keyNav, focusIndex, hoverIndex, n) {
+  var ok = function(i) { return i >= 0 && i < n }
+  if (keyNav && ok(focusIndex)) return focusIndex
+  if (ok(hoverIndex)) return hoverIndex
+  return ok(focusIndex) ? focusIndex : -1
+}

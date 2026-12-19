@@ -83,4 +83,45 @@ assert.strictEqual(M.nextFile(1, 1, 5, i => dirs[i]), 2)
 assert.strictEqual(M.nextFile(2, 1, 5, i => dirs[i]), 4)
 assert.strictEqual(M.nextFile(4, 1, 5, i => dirs[i]), -1)
 assert.strictEqual(M.nextFile(1, -1, 5, i => dirs[i]), -1)
+// selection
+const rowsSel = [{ q: "d", dir: true, uri: "" }, { q: "a", uri: "file:///m/a" }, { q: "b", uri: "file:///m/b%20c" },
+  { q: "e", dir: true, uri: "" }, { q: "c", uri: "file:///m/c" }, { q: "n", uri: "" }]
+const keys = s => Object.keys(s).sort()
+same(keys(M.toggleSel({}, rowsSel, 1)), ["a"])
+same(keys(M.toggleSel({ a: true }, rowsSel, 2)), ["a", "b"])
+same(keys(M.toggleSel({ a: true, b: true }, rowsSel, 1)), ["b"])           // toggled off
+same(keys(M.toggleSel({ a: true }, rowsSel, 0)), ["a"])                    // a folder can't be toggled in
+same(keys(M.toggleSel({ a: true }, rowsSel, 9)), ["a"])
+const before = { a: true }
+M.toggleSel(before, rowsSel, 2)
+same(before, { a: true })                                                  // the argument is untouched
+same(keys(M.rangeSel(rowsSel, 1, 4)), ["a", "b", "c"])                     // the folder between is skipped
+same(keys(M.rangeSel(rowsSel, 4, 1)), ["a", "b", "c"])                     // either direction
+same(keys(M.rangeSel(rowsSel, 0, 2)), ["a", "b"])                          // starting on a folder
+same(keys(M.rangeSel(rowsSel, -1, 2)), ["b"])                              // no anchor
+same(keys(M.rangeSel(rowsSel, 2, 2)), ["b"])
+same(keys(M.rangeSel(rowsSel, 1, 7)), [])
+same(keys(M.selectAll(rowsSel)), ["a", "b", "c", "n"])
+same(M.selectAll([]), {})
+assert.strictEqual(M.selCount({ a: true, b: false, c: true }), 2)
+assert.strictEqual(M.indexOfQ(rowsSel, "c"), 4)
+assert.strictEqual(M.indexOfQ(rowsSel, "zz"), -1)
+// dragging: a selected tile carries the selection, an unselected one only itself
+same(M.dragRows(rowsSel, { c: true, a: true }, 4).map(r => r.q), ["a", "c"])       // folder order, not click order
+same(M.dragRows(rowsSel, { c: true, a: true }, 2).map(r => r.q), ["b"])
+same(M.dragRows(rowsSel, {}, 1).map(r => r.q), ["a"])
+same(M.dragRows(rowsSel, { a: true }, 0), [])                                      // a folder never drags
+same(M.dragRows(rowsSel, { a: true, d: true, e: true }, 1).map(r => r.q), ["a"])  // stray folder keys are skipped
+assert.strictEqual(M.uriList(M.dragRows(rowsSel, { a: true, b: true, c: true }, 1)),
+  "file:///m/a\r\nfile:///m/b%20c\r\nfile:///m/c\r\n")
+assert.strictEqual(M.uriList(M.dragRows(rowsSel, {}, 5)), "")                      // no address, nothing to drag
+assert.strictEqual(M.uriList([{ uri: "file:///x\r\nfile:///etc/passwd" }, { uri: "http://x" }, { uri: "file:///ok" }]), "file:///ok\r\n")
+assert.strictEqual(M.uriList([]), "")
+// Space target
+assert.strictEqual(M.spaceTarget(true, 3, 5, 10), 3)        // the ring wins after arrow keys
+assert.strictEqual(M.spaceTarget(false, 3, 5, 10), 5)       // mouse over a tile
+assert.strictEqual(M.spaceTarget(false, 3, -1, 10), 3)      // clicked, mouse since moved off
+assert.strictEqual(M.spaceTarget(true, -1, 5, 10), 5)
+assert.strictEqual(M.spaceTarget(false, -1, -1, 10), -1)
+assert.strictEqual(M.spaceTarget(false, 12, 11, 10), -1)    // stale indexes past the end
 console.log("model_test: ok")
