@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Drive Drop helper: JSON lines on stdin and stdout. See lib/service.py for the protocol."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+
+from service import Service, Watcher  # noqa: E402
+from log import log  # noqa: E402
+
+
+def main():
+    out = sys.stdout
+
+    def emit(line):
+        out.write(line + "\n")
+        out.flush()
+
+    svc = Service(emit, automount="--no-automount" not in sys.argv)
+    try:
+        svc.refresh()
+    except OSError as e:
+        log("udisks.unavailable", err=str(e)[:80])
+    w = Watcher(svc.refresh)
+    w.start()
+    for line in sys.stdin:                      # EOF means the shell is gone: just exit
+        if len(line) > 1_000_000:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        svc.handle(msg)
+        if svc.stopping.is_set():
+            break
+    w.close()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()
