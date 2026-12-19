@@ -485,6 +485,14 @@ WATCH_SOURCES = [
 ]
 
 
+def _die_with_parent():                 # SIGKILL of the helper must not leave a monitor behind
+    try:
+        import ctypes
+        ctypes.CDLL(None).prctl(1, 15)      # PR_SET_PDEATHSIG, SIGTERM
+    except Exception:
+        pass
+
+
 class Watcher(threading.Thread):
     """Calls `refresh` (debounced) whenever udisks changes. The monitor's output is only a nudge;
     the truth always comes from a fresh snapshot. Falls back from gdbus to udevadm to polling."""
@@ -510,7 +518,8 @@ class Watcher(threading.Thread):
             self.source = self.sources[idx][0]
             try:
                 p = subprocess.Popen(self.sources[idx], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                     stdin=subprocess.DEVNULL, text=True, errors="replace")
+                                     stdin=subprocess.DEVNULL, text=True, errors="replace",
+                                     preexec_fn=_die_with_parent)
             except OSError:
                 idx += 1
                 continue
