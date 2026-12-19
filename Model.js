@@ -1,0 +1,121 @@
+.pragma library
+
+// Pure helpers for the panel. No QML types here so tests/model_test.js can run them under node.
+
+// Paths from the helper are plain file-system paths; a URL needs every segment percent-encoded
+// (names can contain # ? % and spaces).
+function fileUrl(path) {
+  if (typeof path !== "string" || path.charAt(0) !== "/") return ""
+  return "file://" + path.split("/").map(encodeURIComponent).join("/")
+}
+
+// EXIF orientation -> rotation (degrees, clockwise) and horizontal mirror, applied to the picture
+// as stored to get it upright. A flip comes first, then the rotation (EXIF 5 and 7 are mirror + 270 / 90).
+function orientation(o) {
+  switch (o) {
+  case 2: return { rot: 0, flip: true }
+  case 3: return { rot: 180, flip: false }
+  case 4: return { rot: 180, flip: true }
+  case 5: return { rot: 270, flip: true }
+  case 6: return { rot: 90, flip: false }
+  case 7: return { rot: 90, flip: true }
+  case 8: return { rot: 270, flip: false }
+  default: return { rot: 0, flip: false }
+  }
+}
+
+// How big to draw a cropped, rotated thumbnail inside a square box: the size of the *unrotated*
+// image (the item is rotated afterwards), so the rotated result fits the box.
+function fitThumb(cw, ch, orient, box) {
+  if (!(cw > 0) || !(ch > 0)) return { w: box, h: box }
+  var turned = orientation(orient).rot % 180 !== 0
+  var dw = turned ? ch : cw, dh = turned ? cw : ch
+  var s = Math.min(box / dw, box / dh)
+  return { w: cw * s, h: ch * s }
+}
+
+// Control and bidi characters never reach the UI from the helper, but a breadcrumb is rebuilt
+// from the encoded path here, so it gets the same treatment.
+var BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g
+
+function decodeSegment(seg) {
+  var s
+  try { s = decodeURIComponent(seg) } catch (e) {
+    // invalid UTF-8 in the name: decode what can be, show U+FFFD for the rest
+    s = seg.replace(/(?:%[0-9A-Fa-f]{2})+/g, function(run) {
+      try { return decodeURIComponent(run) } catch (e2) { return "�" }
+    })
+  }
+  return s.replace(BAD, "")
+}
+
+// "DCIM/100CANON" -> [{name: root, q: ""}, {name: "DCIM", q: "DCIM"}, {name: "100CANON", q: "DCIM/100CANON"}]
+function crumbs(q, rootName) {
+  var out = [{ name: rootName, q: "" }]
+  var parts = q ? q.split("/") : []
+  for (var i = 0; i < parts.length; i++)
+    out.push({ name: decodeSegment(parts[i]), q: parts.slice(0, i + 1).join("/") })
+  return out
+}
+
+function parentOf(q) {
+  var i = q.lastIndexOf("/")
+  return i < 0 ? "" : q.substring(0, i)
+}
+
+// Which of the panel's screens to show.
+//   v: the volume (or null), err: last volume.error for it (or null)
+function screenFor(v, err, hasContent) {
+  if (!v) return hasContent ? "browse" : "none"
+  switch (v.state) {
+  case "mounted": return "browse"
+  case "unsupported": return "unsupported"
+  case "locked": return "locked"
+  case "available": return err ? "error" : "mounting"
+  default: return "mounting"            // mounting, ejecting
+  }
+}
+
+// Visible tiles first: the helper works lowest number first.
+function thumbPriority(index) {
+  return index < 48 ? 0 : index < 240 ? 1 : 2
+}
+
+function wantsThumb(it) {
+  return !it.dir && (it.kind === "image" || it.kind === "raw" || it.kind === "video")
+}
+
+// offset: how many rows came before this batch, so priorities follow the position in the folder.
+function thumbRequests(items, offset) {
+  var out = []
+  for (var i = 0; i < items.length; i++) {
+    if (!wantsThumb(items[i])) continue
+    out.push({ q: items[i].q, prio: thumbPriority((offset || 0) + i) })
+  }
+  return out
+}
+
+function chunk(list, n) {
+  var out = []
+  for (var i = 0; i < list.length; i += n) out.push(list.slice(i, i + n))
+  return out
+}
+
+// Nerd Font glyphs: folder, image, video, camera raw, file, lock, usb stick, sd card
+function glyph(kind, dir) {
+  if (dir) return "\u{F024B}"
+  switch (kind) {
+  case "image": return "\u{F02E9}"
+  case "raw": return "\u{F0100}"
+  case "video": return "\u{F0567}"
+  default: return "\u{F0214}"
+  }
+}
+
+function columnsFor(width, cell) {
+  return Math.max(1, Math.floor(width / cell))
+}
+
+function driveGlyph(camera) {
+  return camera ? "\u{F07DC}" : "\u{F0553}"
+}

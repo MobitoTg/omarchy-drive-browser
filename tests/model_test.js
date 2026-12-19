@@ -1,0 +1,53 @@
+// Run with: node tests/model_test.js   (the python suite runs it when node is installed)
+const fs = require("fs"), vm = require("vm"), assert = require("assert")
+const ctx = {}
+vm.createContext(ctx)
+vm.runInContext(fs.readFileSync(__dirname + "/../Model.js", "utf8").replace(".pragma library", ""), ctx)
+const M = ctx
+// objects made inside the vm context have another prototype; compare by value
+const same = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b))
+
+assert.strictEqual(M.fileUrl("/run/media/u/a b#c%d?.jpg"), "file:///run/media/u/a%20b%23c%25d%3F.jpg")
+assert.strictEqual(M.fileUrl("relative"), "")
+assert.strictEqual(M.fileUrl(null), "")
+
+// orientation: 6 and 8 turn the picture, so a 4:3 thumb is fitted as 3:4
+same({ ...M.orientation(1) }, { rot: 0, flip: false })
+assert.strictEqual(M.orientation(6).rot, 90)
+assert.strictEqual(M.orientation(8).rot, 270)
+assert.strictEqual(M.orientation(99).rot, 0)
+let f = M.fitThumb(160, 107, 1, 100)
+assert.ok(Math.abs(f.w - 100) < 1e-9 && f.h < 100)
+f = M.fitThumb(160, 107, 6, 100)            // turned: the long side must end up vertical and fit
+assert.ok(Math.abs(f.w - 160 * (100 / 160)) < 1e-9 && f.w <= 100 && f.h <= 100 && f.w > f.h)
+same({ ...M.fitThumb(0, 0, 1, 80) }, { w: 80, h: 80 })
+
+// breadcrumbs rebuilt from an encoded path
+let c = M.crumbs("DCIM/100CANON", "EOS")
+same(c.map(x => x.name), ["EOS", "DCIM", "100CANON"])
+same(c.map(x => x.q), ["", "DCIM", "DCIM/100CANON"])
+assert.strictEqual(M.crumbs("a%20b/%E2%80%AEevil", "r")[2].name, "evil")   // bidi override stripped
+assert.strictEqual(M.crumbs("bad%FFname", "r")[1].name, "bad�name")
+assert.strictEqual(M.parentOf("a/b/c"), "a/b")
+assert.strictEqual(M.parentOf("a"), "")
+
+// which screen
+const v = s => ({ state: s })
+assert.strictEqual(M.screenFor(null, null, false), "none")
+assert.strictEqual(M.screenFor(null, null, true), "browse")          // pulled mid-browse keeps the view
+assert.strictEqual(M.screenFor(v("available"), null, false), "mounting")
+assert.strictEqual(M.screenFor(v("available"), { code: "failed" }, false), "error")
+assert.strictEqual(M.screenFor(v("unsupported"), null, false), "unsupported")
+assert.strictEqual(M.screenFor(v("locked"), null, false), "locked")
+assert.strictEqual(M.screenFor(v("mounted"), null, false), "browse")
+
+// thumbnail requests: files only, nearest first, never folders or text files
+const items = [{ dir: true, q: "d", kind: "dir" }, { q: "a.jpg", kind: "image" }, { q: "n.txt", kind: "other" },
+  ...Array.from({ length: 300 }, (_, i) => ({ q: "f" + i, kind: "raw" }))]
+const r = M.thumbRequests(items)
+assert.strictEqual(r.length, 301)
+assert.strictEqual(r[0].prio, 0)
+assert.strictEqual(r[r.length - 1].prio, 2)
+same(M.chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])
+assert.strictEqual(M.columnsFor(50, 100), 1)
+console.log("model_test: ok")
