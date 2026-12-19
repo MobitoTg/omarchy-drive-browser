@@ -5,7 +5,7 @@ thumbnails, drag one out. MIT licensed.
 
 **Status: milestone M4 (v1 feature complete).** The helper, `Store.qml`, the browsing panel,
 single-file drag out, keyboard navigation, the eject flow, drive tabs and the Space preview are done.
-Left out of v1 on purpose: RAW+JPG pairing, multi-select, Copy to, pinned folders.
+Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 
 ![Camera card](docs/previews/03-camera-grid.png)
 

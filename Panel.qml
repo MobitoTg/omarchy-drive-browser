@@ -84,22 +84,28 @@ Panel {
       // None of this arrives until the card has been clicked into: a passive card has no keyboard.
       onMoveRequested: function(dx, dy) { view.moveFocus(dx, dy) }
       onActivateRequested: view.activateFocus()
-      onCloseRequested: if (view.previewOpen) view.closePreview(); else if (root.settingsOpen) root.settingsOpen = false; else root.close()
+      onCloseRequested: if (view.previewOpen) view.closePreview(); else if (root.settingsOpen) root.settingsOpen = false; else if (!view.escapeSelection()) root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t, modifiers) {
         if (t === "\b") view.goUp()
         else if ((modifiers & Qt.ControlModifier) && (t === "e" || t === "\u0005")) view.eject()
+        else if ((modifiers & Qt.ControlModifier) && (t === "a" || t === "\u0001")) view.selectAll()
       }
 
       PanelContent {
         id: view
         anchors.fill: parent
         store: root.store
+        shown: root.opened
+        // a click on a tile gives the card the keyboard, so Space works right after it
+        onInteracted: if (root.passive) { root.passive = false; keys.forceActiveFocus() }
         // Dragging a file out: let go of the keyboard and shrink the window to the card so the
         // drop can land on whatever is underneath. The gesture's result code is not trusted on
-        // Wayland, so the end of it, however it went, just closes the card.
+        // Wayland, so however it ends the card stays, the keyboard comes back (yielding off
+        // re-primes it) and another file can be dragged. Only Esc, the bar icon, or a click
+        // outside the card closes it.
         onDragStarted: panel.yielding = true
-        onDragEnded: { panel.yielding = false; root.close() }
+        onDragEnded: panel.yielding = false
         onSettingsOpenChanged: root.settingsOpen = settingsOpen
         autoDrop: root.setting("autoDrop", true) !== false
         alwaysShow: root.setting("alwaysShow", false) === true

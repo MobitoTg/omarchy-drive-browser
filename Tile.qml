@@ -25,12 +25,19 @@ Item {
   property bool hovered: hover.hovered
   property bool focused: false           // the keyboard ring; set by the grid
   property bool canDrag: false           // the drive is live and the grid allows it
-  signal activated(string q, bool dir)   // hook: M4 preview
+  property bool selected: false          // part of the multi-selection; set by the grid
+  // The grid's answer to "what does a drag from this tile carry": text/uri-list, CRLF lines
+  property var payloadFor: function(i) { return root.uri + "\r\n" }
+  signal activated(string q, bool dir)   // plain click
+  signal hoverChanged(bool over)         // for Space on the tile under the mouse
+  signal toggled(int index)              // Ctrl+click
+  signal ranged(int index)               // Shift+click
   signal dragStarted()
   signal dragEnded()
 
-  // One file at a time, by its address on the card (already percent-encoded by the helper). Only
-  // text/uri-list leaves: a path as plain text could carry a newline into a terminal.
+  // Files leave by their address on the card (already percent-encoded by the helper), one or the
+  // whole selection. Only text/uri-list leaves: a path as plain text could carry a newline into a
+  // terminal.
   readonly property bool draggable: canDrag && !dir && uri.indexOf("file:///") === 0
 
   readonly property int gap: Style.space(4)
@@ -39,9 +46,12 @@ Item {
     anchors.fill: parent
     anchors.margins: root.gap / 2
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
-    color: root.hovered || root.focused ? Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent) : "transparent"
-    border.width: root.focused ? 2 : 0
-    border.color: Commons.Color.accent
+    // selected: a tinted accent fill and a thin accent edge, like the current drive tab; the
+    // keyboard ring stays the thicker solid accent, and hover the neutral fill
+    color: root.selected ? Commons.Util.alpha(Commons.Color.accent, root.hovered ? 0.3 : 0.22)
+      : (root.hovered || root.focused ? Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent) : "transparent")
+    border.width: root.focused ? 2 : (root.selected ? 1 : 0)
+    border.color: root.focused ? Commons.Color.accent : Commons.Util.alpha(Commons.Color.accent, 0.6)
   }
 
   Thumb {
@@ -60,6 +70,25 @@ Item {
     kind: root.kind
     dir: root.dir
     reason: root.reason
+  }
+
+  // a tick in the corner of a selected thumbnail
+  Rectangle {
+    visible: root.selected
+    anchors.top: thumb.top
+    anchors.right: thumb.right
+    anchors.margins: Style.space(4)
+    width: Style.space(18)
+    height: width
+    radius: width / 2
+    color: Commons.Color.accent
+    Text {
+      anchors.centerIn: parent
+      text: "\u{F012C}"
+      color: Commons.Color.background
+      font.family: Style.font.family
+      font.pixelSize: Style.font.bodySmall
+    }
   }
 
   Text {
@@ -81,9 +110,15 @@ Item {
     id: hover
     cursorShape: root.dir ? Qt.PointingHandCursor : Qt.ArrowCursor
     // the drag picture is taken before the press, so the drag starts with it ready
-    onHoveredChanged: if (hovered && root.draggable && !root.shot) root.grabShot()
+    onHoveredChanged: {
+      root.hoverChanged(hovered)
+      if (hovered && root.draggable && !root.shot) root.grabShot()
+    }
   }
-  TapHandler { onTapped: root.activated(root.q, root.dir) }
+  // Exact modifier match: Ctrl and Shift each get their own handler, a plain click the third.
+  TapHandler { acceptedModifiers: Qt.NoModifier; onTapped: root.activated(root.q, root.dir) }
+  TapHandler { acceptedModifiers: Qt.ControlModifier; onTapped: root.toggled(root.index) }
+  TapHandler { acceptedModifiers: Qt.ShiftModifier; onTapped: root.ranged(root.index) }
 
   // ---- drag out
   property url shot: ""
@@ -92,11 +127,10 @@ Item {
   }
   onUriChanged: shot = ""     // the delegate is reused for another file
 
-  Drag.active: dragHandler.active
+  // The payload is built when the drag starts, so a selection costs nothing while it just sits.
   Drag.dragType: Drag.Automatic
   Drag.supportedActions: Qt.CopyAction
   Drag.imageSource: root.shot
-  Drag.mimeData: ({ "text/uri-list": root.uri + "\r\n" })
   // The result code is unreliable on Wayland (a drop that worked reports 0), so it only ends
   // the gesture; nothing is decided from it.
   Drag.onDragStarted: root.dragStarted()
@@ -108,5 +142,13 @@ Item {
     enabled: root.draggable
     dragThreshold: 6
     cursorShape: Qt.DragCopyCursor
+    onActiveChanged: {
+      if (active) {
+        root.Drag.mimeData = { "text/uri-list": root.payloadFor(root.index) }
+        root.Drag.active = true
+      } else {
+        root.Drag.active = false
+      }
+    }
   }
 }

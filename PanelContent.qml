@@ -17,13 +17,19 @@ Item {
   property bool alwaysShow: false
   signal settingChanged(string key, bool value)
   // a file is being dragged out: the host lets go of the keyboard and the screen so the drop can
-  // land on whatever is underneath, and closes the card when the gesture ends
+  // land on whatever is underneath, and takes them back when the gesture ends
   signal dragStarted()
   signal dragEnded()
+  // any click on a tile: the host takes the keyboard if the card was passive
+  signal interacted()
+  // false while the card is shut; the selection does not outlive it
+  property bool shown: true
+  onShownChanged: if (!shown) clearSelection()
 
   // The tile the arrow keys are on; the ring only shows once a key has been used.
   property int focusIndex: -1
   property bool keyNav: false
+  property int hoverIndex: -1             // tile under the mouse, for Space
   readonly property real cellTarget: Style.space(140)   // two columns at the panel's width
   readonly property int gridWidth: width - Style.space(4)
   readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
@@ -66,14 +72,76 @@ Item {
     grid.positionViewAtIndex(focusIndex, GridView.Contain)
   }
   function activateFocus() {
-    if (!keyNav || !browsing || !store || focusIndex < 0 || focusIndex >= store.count) return
+    if (!browsing || !store || settingsOpen) return
     if (previewOpen) { closePreview(); return }
-    var row = store.model.get(focusIndex)
+    var i = Model.spaceTarget(keyNav, focusIndex, hoverIndex, store.count)
+    if (i < 0) return
+    var row = store.model.get(i)
     if (row.dir) store.openFolder(row.q)
-    else openPreview(focusIndex)
+    else openPreview(i)
   }
   function goUp() { if (store && browsing && !settingsOpen && !previewOpen) store.goUp() }
   function eject() { if (store && !settingsOpen) store.startEject() }
+
+  // ---- selection: files only, keyed by q so it survives the grid reusing its tiles
+  property var selected: ({})
+  property string selAnchor: ""            // where Shift+click ranges start
+  readonly property int selectedCount: Model.selCount(selected)
+
+  // the rows of the folder on screen, in order
+  function rowList() {
+    var out = []
+    if (!store) return out
+    for (var i = 0; i < store.count; i++) {
+      var r = store.model.get(i)
+      out.push({ q: r.q, dir: r.dir, uri: r.uri })
+    }
+    return out
+  }
+  function clearSelection() {
+    if (selectedCount > 0) selected = ({})
+    selAnchor = ""
+  }
+  function selectToggle(i) {
+    interacted()
+    if (i >= 0) { focusIndex = i; keyNav = false }
+    if (!store || !store.canDrag) return
+    var rows = rowList()
+    selected = Model.toggleSel(selected, rows, i)
+    if (i >= 0 && i < rows.length && !rows[i].dir) selAnchor = rows[i].q
+  }
+  function selectRange(i) {
+    interacted()
+    if (i >= 0) { focusIndex = i; keyNav = false }
+    if (!store || !store.canDrag) return
+    var rows = rowList()
+    if (i < 0 || i >= rows.length || rows[i].dir) return
+    selected = Model.rangeSel(rows, Model.indexOfQ(rows, selAnchor), i)
+    if (!selAnchor) selAnchor = rows[i].q
+  }
+  function selectAll() {
+    if (!browsing || !store || !store.canDrag || settingsOpen || previewOpen) return
+    selected = Model.selectAll(rowList())
+  }
+  // a plain click: the selection goes, and the click is where a range would start from
+  function plainClick(i) {
+    interacted()
+    var q = i >= 0 && store && i < store.count ? store.model.get(i).q : ""
+    clearSelection()
+    focusIndex = i
+    keyNav = false          // the clicked tile is current, the ring waits for an arrow key
+    selAnchor = store && i >= 0 && i < store.count && !store.model.get(i).dir ? q : ""
+  }
+  // text/uri-list for a drag from row i
+  function dragPayload(i) {
+    return Model.uriList(Model.dragRows(rowList(), selected, i))
+  }
+  // Esc: true when it only cleared a selection
+  function escapeSelection() {
+    if (selectedCount === 0) return false
+    clearSelection()
+    return true
+  }
 
   // ---- Space preview: one file large, inside the card
   property int previewIndex: -1          // row on show, -1 = closed
@@ -123,14 +191,16 @@ Item {
   Connections {
     target: root.store
     // leaving the folder or the drive, or the drive going away, ends the preview
-    function onPathChanged() { root.closePreview() }
-    function onCurrentIdChanged() { root.closePreview() }
+    function onPathChanged() { root.closePreview(); root.clearSelection() }
+    function onCurrentIdChanged() { root.closePreview(); root.clearSelection() }
+    function onRemovedChanged() { root.clearSelection() }       // the card was pulled
+    function onCanDragChanged() { if (!root.store.canDrag) root.clearSelection() }
     function onCanPreviewChanged() { if (!root.store.canPreview) root.closePreview() }
   }
   // a new folder starts at its first tile for someone using the keys, and at none for the mouse
   Connections {
     target: root.store
-    function onPathChanged() { root.focusIndex = root.keyNav ? 0 : -1 }
+    function onPathChanged() { root.focusIndex = root.keyNav ? 0 : -1; root.hoverIndex = -1 }
   }
 
   // a tab comes back where it was left: once its folder has listed, scroll to the saved place
@@ -275,8 +345,9 @@ Item {
       anchors.rightMargin: Style.space(4)
       anchors.verticalCenter: parent.verticalCenter
       visible: header.showDrive && root.browsing && root.store && root.store.count > 0
-      text: root.store ? root.itemsText(root.store.count) : ""
-      color: root.dim
+      text: root.selectedCount > 1 ? strings.tn("selection.count", root.selectedCount).arg(Commons.I18n.formatNumber(root.selectedCount))
+        : (root.store ? root.itemsText(root.store.count) : "")
+      color: root.selectedCount > 1 ? Commons.Color.accent : root.dim
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }
@@ -580,9 +651,15 @@ Item {
         height: grid.cellHeight
         focused: root.keyNav && index === root.focusIndex
         canDrag: root.store ? root.store.canDrag : false
+        selected: !!root.selected[q]
+        payloadFor: function(i) { return root.dragPayload(i) }
         onActivated: function(q, dir) {
+          root.plainClick(index)
           if (dir) root.store.openFolder(q)
         }
+        onHoverChanged: function(over) { if (over) root.hoverIndex = index; else if (root.hoverIndex === index) root.hoverIndex = -1 }
+        onToggled: function(i) { root.selectToggle(i) }
+        onRanged: function(i) { root.selectRange(i) }
         onDragStarted: root.dragStarted()
         onDragEnded: root.dragEnded()
       }

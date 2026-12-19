@@ -17,6 +17,10 @@
     "one": "%1 item",
     "other": "%1 items"
   },
+  "selection.count": {
+    "one": "%1 selected",
+    "other": "%1 selected"
+  },
   "folder.empty": "This folder is empty",
   "folder.truncated": "This folder is very large, so only the newest items are shown",
   "folder.loading": "Reading the folder",
