@@ -2,7 +2,7 @@
 
 Your SD card and USB drive files, right in the [Omarchy](https://omarchy.org) bar. Plug in a drive and your files drop down from the bar. Drag them into any app.
 
-![Drive Browser on the Omarchy bar](assets/hero.png)
+![Drive Browser on the Omarchy bar](assets/hero-desktop.png)
 
 ![Drive Browser in use](assets/demo.gif)
 
