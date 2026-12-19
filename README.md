@@ -26,8 +26,8 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 
 ## Behaviour
 
-- Camera cards (a `DCIM` folder) are mounted read-only; other drives are mounted read-write
-  (unless write-protected). A camera card with one picture folder opens straight into it.
+- When the helper mounts a camera card (a `DCIM` folder) itself, it mounts it read-only. A drive
+  already mounted by another tool, such as Omarchy's automounter, is used as it is. A camera card with one picture folder opens straight into it.
 - File names from a card are hostile input. The helper has no shell; paths cross the boundary
   only as percent-encoded relative paths, symlinks are never followed, and every name shown goes
   through a sanitiser. QML must render names as `Text.PlainText`.
