@@ -1,0 +1,36 @@
+import QtQuick
+import "../Model.js" as Model
+
+// Stands in for Store.qml in the offscreen previews: the same properties and functions
+// PanelContent uses, with the state set by hand instead of by the helper.
+Item {
+  id: root
+  property string screen: "none"
+  property var volume: null
+  property var lastVolume: null
+  property string volumeName: volume ? (volume.label || volume.name || "") : ""
+  property string path: ""
+  readonly property var crumbs: Model.crumbs(path, volumeName)
+  property alias model: rows
+  property int count: 0
+  property bool listing: false
+  property bool truncated: false
+  property var listError: null
+  property bool removed: false
+  property var removedInfo: null
+
+  ListModel { id: rows }
+
+  function load(items) {
+    rows.clear()
+    for (var i = 0; i < items.length; i++) rows.append(items[i])
+    count = rows.count
+  }
+
+  function goTo(q) {}
+  function openFolder(q) {}
+  function goUp() {}
+  function retry() {}
+  function retryMount() {}
+  function dismissRemoved() {}
+}

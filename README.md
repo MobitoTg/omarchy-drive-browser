@@ -3,8 +3,10 @@
 An Omarchy shell plugin (`mbito.drivedrop`): insert an SD card or USB drive, see its files as
 thumbnails, drag one out. MIT licensed.
 
-**Status: milestone M1.** The helper and a thin service layer (`Store.qml`) are done. The panel UI
-is M2. `BarWidget.qml` is only a stub showing that a drive is present.
+**Status: milestone M2.** The helper, `Store.qml` and the browsing panel are done. Drag-out,
+selection, Copy to, the eject flow, tabs and preview are M3/M4; the hooks for them are noted below.
+
+![Camera card](docs/previews/03-camera-grid.png)
 
 ## Layout
 
@@ -15,6 +17,10 @@ is M2. `BarWidget.qml` is only a stub showing that a drive is present.
   - `lib/thumbcache.py` keeps thumbnails in `~/.cache/drivedrop/thumbs`, capped at 200 MB (LRU).
   - `lib/jobs.py` cancellable prioritised jobs; `lib/service.py` ties it together.
 - `Store.qml` runs the helper and exposes volumes, listings and thumbnails to QML.
+- `BarWidget.qml` is the bar icon (only shown while a removable drive exists); `Panel.qml` is the
+  keyboard panel; `PanelContent.qml` is the panel body (plain Item, so it can be rendered offscreen),
+  built from `Tile`, `Thumb`, `Message`. `Model.js` holds the pure logic (tested under node).
+- `tools/preview.sh` renders every state offscreen with synthetic images into `docs/previews/`.
 - `tests/` run with `python3 -m unittest discover -s tests`; `tests/bench.py` times 1,200 files.
 
 ## Behaviour
@@ -25,6 +31,18 @@ is M2. `BarWidget.qml` is only a stub showing that a drive is present.
   only as percent-encoded relative paths, symlinks are never followed, and every name shown goes
   through a sanitiser. QML must render names as `Text.PlainText`.
 - Pulled drives cancel their jobs; eject reports which process is holding the drive busy.
+
+## Panel
+
+- A newly inserted drive drops the panel down without taking keyboard focus; click it to type, Esc or
+  an outside click closes it. Rescans never reopen it. Settings: `autoDrop` (default on) and
+  `alwaysShow` (keep the icon when no drive is present).
+- A camera card opens into its picture folder; several `DCIM` subfolders show as a plain folder list
+  with a breadcrumb. Keys: Left/Backspace up a folder, Up/Down scroll.
+- Grid is virtualized, newest first; thumbnails are requested per batch, first screen first.
+- Hooks left for later milestones: `Tile.activated(q, dir)`, `Store.select(id)` (tabs), the
+  per-volume `removed` state, and the key catcher's activate/text signals.
+- The passive-focus override on the layer-shell keyboard focus can only be checked live.
 
 ## Protocol
 
