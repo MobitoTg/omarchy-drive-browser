@@ -28,14 +28,16 @@ ShellRoot {
 
   FloatingWindow {
     id: win
-    implicitWidth: 600
-    implicitHeight: 520
+    implicitWidth: 360
+    implicitHeight: 830
     color: Commons.Color.background
     Rectangle {
       id: frame
-      anchors.centerIn: parent
-      width: 568
-      height: 480
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: 10
+      width: 340
+      // content-sized, capped at three quarters of a 1080 px screen, as Panel.qml does
+      height: root.view ? Math.min(root.view.implicitHeight + 28, 810) : 200
       radius: Commons.Style.cornerRadius
       color: Commons.Color.popups.background
       border.width: 2

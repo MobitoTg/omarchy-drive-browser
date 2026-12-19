@@ -30,6 +30,17 @@ Panel {
     open()
   }
 
+  // 0 = shut, 1 = fully dropped. The card's visible height follows it, so it slides down out of
+  // the bar and back in, clipped, rather than fading in as a floating card.
+  property real reveal: root.opened ? 1 : 0
+  Behavior on reveal {
+    NumberAnimation {
+      duration: Style.duration(root.opened ? 200 : 120)
+      easing.type: Easing.Bezier
+      easing.bezierCurve: Style.easeOut
+    }
+  }
+
   KeyboardPanel {
     id: panel
     anchorItem: root.anchorItem
@@ -37,9 +48,13 @@ Panel {
     bar: root.bar
     open: root.opened
     centerOnBar: false
+    gap: 0                       // top edge flush with the bar, directly under the icon
+    margin: Style.gapsOut        // keeps the card off the screen edge when it is clamped
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(520) + Style.space(4))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
+    contentWidth: panel.fittedContentWidth(Style.space(340))
+    // as tall as the folder needs, up to three quarters of the screen, then the grid scrolls
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, panel.screenH * 0.75)
+    drawnHeight: contentHeight * root.reveal
 
     // Same as KeyboardPanel's own rule, except a passive card asks for no keyboard at all.
     WlrLayershell.keyboardFocus: !panel.open || panel.yielding || root.passive

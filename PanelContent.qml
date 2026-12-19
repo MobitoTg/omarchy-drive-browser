@@ -9,7 +9,7 @@ Item {
   id: root
 
   property var store: null
-  readonly property real cellTarget: Style.space(104)
+  readonly property real cellTarget: Style.space(140)   // two columns at the panel's width
   readonly property int gridWidth: width - Style.space(4)
   readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
   readonly property real cell: Math.floor(gridWidth / columns)
@@ -20,8 +20,15 @@ Item {
   readonly property bool browsing: screen === "browse"
   readonly property string name: store ? store.volumeName : ""
 
-  implicitWidth: Style.space(520)
-  implicitHeight: Style.space(440)
+  // Tall and narrow, hung under the bar: as high as the folder needs, and the host caps it (then
+  // the grid scrolls). Status screens and a folder still being read get a fixed airy height.
+  implicitWidth: Style.space(312)
+  readonly property real chromeHeight: header.height + (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
+    + (banner.visible ? banner.height + Style.space(4) : 0) + Style.space(4)
+  readonly property real gridHeight: browsing && store && store.count > 0
+    ? Math.ceil(store.count / columns) * grid.cellHeight + (store.truncated ? Style.space(20) : 0)
+    : 0
+  implicitHeight: chromeHeight + Math.max(gridHeight, Style.space(200))
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -55,7 +62,7 @@ Item {
       anchors.left: driveIcon.right
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - Style.space(40))
+      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - Style.space(34)))
       text: root.name
       textFormat: Text.PlainText
       elide: Text.ElideRight
@@ -68,7 +75,7 @@ Item {
       id: badge
       visible: root.volume ? root.volume.readonly === true : false
       anchors.left: driveName.right
-      anchors.leftMargin: Style.space(8)
+      anchors.leftMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
       width: visible ? badgeRow.implicitWidth + Style.space(14) : 0
       height: Style.space(20)
@@ -112,6 +119,8 @@ Item {
     anchors.top: header.bottom
     anchors.topMargin: Style.space(2)
     anchors.left: parent.left
+    width: parent.width
+    clip: true
     height: visible ? Style.space(26) : 0
     visible: root.browsing && root.store && root.store.crumbs.length > 1
     spacing: Style.space(2)
@@ -123,6 +132,9 @@ Item {
         required property var modelData
         required property int index
         readonly property bool last: index === root.store.crumbs.length - 1
+        // every step shares the width, so a deep path still fits the narrow card
+        readonly property real cap: Math.max(Style.space(36),
+          (root.width - (root.store.crumbs.length - 1) * Style.space(16)) / root.store.crumbs.length - Style.space(12))
         height: crumbRow.height
         spacing: Style.space(2)
 
@@ -136,14 +148,14 @@ Item {
         }
         Rectangle {
           anchors.verticalCenter: parent.verticalCenter
-          width: Math.min(crumbText.implicitWidth, Style.space(150)) + Style.space(12)
+          width: Math.min(crumbText.implicitWidth, crumb.cap) + Style.space(12)
           height: Style.space(22)
           radius: Style.cornerRadius > 0 ? Style.space(4) : 0
           color: crumbTap.hovered && !crumb.last ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
           Text {
             id: crumbText
             anchors.centerIn: parent
-            width: Math.min(implicitWidth, Style.space(150))
+            width: Math.min(implicitWidth, crumb.cap)
             text: crumb.modelData.name
             textFormat: Text.PlainText
             elide: Text.ElideRight
