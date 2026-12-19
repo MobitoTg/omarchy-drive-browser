@@ -71,9 +71,13 @@ ShellRoot {
     store.listError = sc.listError || null
     store.removed = sc.removed === true
     store.removedInfo = sc.removedInfo || null
+    store.ejectState = sc.ejectState || ""
+    store.ejectError = sc.ejectError || null
     store.listing = false
     store.screen = sc.screen
     store.load(sc.items || [])
+    view.keyNav = sc.focus !== undefined
+    view.focusIndex = sc.focus !== undefined ? sc.focus : -1
     view.settingsOpen = sc.settings === true
     view.autoDrop = sc.autoDrop !== false
     view.alwaysShow = sc.alwaysShow === true

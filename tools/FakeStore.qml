@@ -18,6 +18,9 @@ Item {
   property var listError: null
   property bool removed: false
   property var removedInfo: null
+  property string ejectState: ""
+  property var ejectError: null
+  property bool canDrag: true
 
   ListModel { id: rows }
 
@@ -32,5 +35,7 @@ Item {
   function goUp() {}
   function retry() {}
   function retryMount() {}
+  function startEject() {}
+  function dismissEject() {}
   function dismissRemoved() {}
 }

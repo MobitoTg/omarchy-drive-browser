@@ -19,9 +19,19 @@ Item {
   required property int cw
   required property int ch
   required property string reason
+  required property string uri
+  required property int index
 
   property bool hovered: hover.hovered
-  signal activated(string q, bool dir)   // hook: M3 selection and drag, M4 preview
+  property bool focused: false           // the keyboard ring; set by the grid
+  property bool canDrag: false           // the drive is live and the grid allows it
+  signal activated(string q, bool dir)   // hook: M4 preview
+  signal dragStarted()
+  signal dragEnded()
+
+  // One file at a time, by its address on the card (already percent-encoded by the helper). Only
+  // text/uri-list leaves: a path as plain text could carry a newline into a terminal.
+  readonly property bool draggable: canDrag && !dir && uri.indexOf("file:///") === 0
 
   readonly property int gap: Style.space(4)
 
@@ -29,7 +39,9 @@ Item {
     anchors.fill: parent
     anchors.margins: root.gap / 2
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
-    color: root.hovered ? Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent) : "transparent"
+    color: root.hovered || root.focused ? Style.hoverFillFor(Commons.Color.popups.text, Commons.Color.accent) : "transparent"
+    border.width: root.focused ? 2 : 0
+    border.color: Commons.Color.accent
   }
 
   Thumb {
@@ -65,6 +77,36 @@ Item {
     font.pixelSize: Style.font.caption
   }
 
-  HoverHandler { id: hover; cursorShape: root.dir ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  HoverHandler {
+    id: hover
+    cursorShape: root.dir ? Qt.PointingHandCursor : Qt.ArrowCursor
+    // the drag picture is taken before the press, so the drag starts with it ready
+    onHoveredChanged: if (hovered && root.draggable && !root.shot) root.grabShot()
+  }
   TapHandler { onTapped: root.activated(root.q, root.dir) }
+
+  // ---- drag out
+  property url shot: ""
+  function grabShot() {
+    thumb.grabToImage(function(r) { root.shot = r.url }, Qt.size(Math.min(thumb.width, 120), Math.min(thumb.height, 120)))
+  }
+  onUriChanged: shot = ""     // the delegate is reused for another file
+
+  Drag.active: dragHandler.active
+  Drag.dragType: Drag.Automatic
+  Drag.supportedActions: Qt.CopyAction
+  Drag.imageSource: root.shot
+  Drag.mimeData: ({ "text/uri-list": root.uri + "\r\n" })
+  // The result code is unreliable on Wayland (a drop that worked reports 0), so it only ends
+  // the gesture; nothing is decided from it.
+  Drag.onDragStarted: root.dragStarted()
+  Drag.onDragFinished: root.dragEnded()
+
+  DragHandler {
+    id: dragHandler
+    target: null
+    enabled: root.draggable
+    dragThreshold: 6
+    cursorShape: Qt.DragCopyCursor
+  }
 }

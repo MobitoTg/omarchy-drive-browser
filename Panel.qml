@@ -80,19 +80,26 @@ Panel {
       implicitHeight: view.implicitHeight
       anchors.fill: parent
 
-      // Left and Backspace go up a folder; Up and Down scroll. Selection arrives in M3.
-      onMoveRequested: function(dx, dy) {
-        if (dx < 0) root.store.goUp()
-        if (dy !== 0) view.scrollRows(dy * 2)
-      }
+      // Arrows move the ring over the tiles, Enter opens a folder, Backspace goes up, Ctrl+E ejects.
+      // None of this arrives until the card has been clicked into: a passive card has no keyboard.
+      onMoveRequested: function(dx, dy) { view.moveFocus(dx, dy) }
+      onActivateRequested: view.activateFocus()
       onCloseRequested: if (root.settingsOpen) root.settingsOpen = false; else root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      onTextKey: function(t) { if (t === "\b") root.store.goUp() }
+      onTextKey: function(t, modifiers) {
+        if (t === "\b") view.goUp()
+        else if ((modifiers & Qt.ControlModifier) && (t === "e" || t === "\u0005")) view.eject()
+      }
 
       PanelContent {
         id: view
         anchors.fill: parent
         store: root.store
+        // Dragging a file out: let go of the keyboard and shrink the window to the card so the
+        // drop can land on whatever is underneath. The gesture's result code is not trusted on
+        // Wayland, so the end of it, however it went, just closes the card.
+        onDragStarted: panel.yielding = true
+        onDragEnded: { panel.yielding = false; root.close() }
         onSettingsOpenChanged: root.settingsOpen = settingsOpen
         autoDrop: root.setting("autoDrop", true) !== false
         alwaysShow: root.setting("alwaysShow", false) === true

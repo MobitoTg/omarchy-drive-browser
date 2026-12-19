@@ -3,8 +3,8 @@
 An Omarchy shell plugin (`mbito.drivedrop`): insert an SD card or USB drive, see its files as
 thumbnails, drag one out. MIT licensed.
 
-**Status: milestone M2.** The helper, `Store.qml` and the browsing panel are done. Drag-out,
-selection, Copy to, the eject flow, tabs and preview are M3/M4; the hooks for them are noted below.
+**Status: milestone M3.** The helper, `Store.qml`, the browsing panel, single-file drag out, keyboard
+navigation and the eject flow are done. Multi-select, Copy to, delete, tabs and preview come later.
 
 ![Camera card](docs/previews/03-camera-grid.png)
 
@@ -41,11 +41,23 @@ selection, Copy to, the eject flow, tabs and preview are M3/M4; the hooks for th
 - The card hangs flush under the bar icon, 340 px wide with two columns, as tall as the folder needs (up to
   75% of the screen, then it scrolls), and slides down out of the bar. See `docs/previews/_mock-vertical.png`.
 - A camera card opens into its picture folder; several `DCIM` subfolders show as a plain folder list
-  with a breadcrumb. Keys: Left/Backspace up a folder, Up/Down scroll.
+  with a breadcrumb.
+- Keys (once the card has been clicked into; an auto-dropped card never takes the keyboard): arrows
+  (and h/j/k/l) move a focus ring over the tiles, Enter or Space opens a folder, Backspace goes up,
+  Ctrl+E ejects, Esc closes (the settings page first).
+- Drag a file tile out of the grid into any app: it offers `text/uri-list` (the file's own address,
+  copy only; no plain-text path, which could smuggle a newline into a terminal). The card lets go of the
+  keyboard and shrinks its window to the card while dragging, and closes when the gesture ends. Its
+  result code is not trusted (Wayland reports 0 for a drop that worked). Folders are not draggable, and
+  nothing is once the drive is ejecting, ejected or pulled.
+- Eject (button in the header, or Ctrl+E): stops this drive's reads, unmounts, powers off, then says
+  "Safe to remove". If something holds the drive, the card names up to three processes (from /proc) and
+  offers "Try again"; there is no lazy unmount.
 - Grid is virtualized, newest first; thumbnails are requested per batch, first screen first.
 - Hooks left for later milestones: `Tile.activated(q, dir)`, `Store.select(id)` (tabs), the
-  per-volume `removed` state, and the key catcher's activate/text signals.
-- The passive-focus override on the layer-shell keyboard focus can only be checked live.
+  per-volume `removed` state.
+- Only checkable live, not offscreen: the passive-focus override, a drag landing in a real app, and
+  eject on a real card.
 
 ## Protocol
 
@@ -58,8 +70,9 @@ original itself) or `none` with a `reason`, so the UI can show a glyph.
 ## Limits in v1
 
 JPG and CR2 only for embedded previews. CR3, NEF, ARW and other raws, plus HEIC and AVIF, get a
-glyph. Video thumbnails use `ffmpegthumbnailer` if installed. Single-file drag only, and it is
-pointer-only, so keyboard-only users cannot pull files out yet.
+glyph. Video thumbnails use `ffmpegthumbnailer` if installed. Drag is single-file and
+pointer-only, so keyboard-only users cannot pull files out yet; dragging a file tile with the mouse
+takes priority over scrolling by dragging (use the wheel).
 
 ## Credits
 

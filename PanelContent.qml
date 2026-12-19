@@ -16,13 +16,23 @@ Item {
   property bool autoDrop: true
   property bool alwaysShow: false
   signal settingChanged(string key, bool value)
+  // a file is being dragged out: the host lets go of the keyboard and the screen so the drop can
+  // land on whatever is underneath, and closes the card when the gesture ends
+  signal dragStarted()
+  signal dragEnded()
+
+  // The tile the arrow keys are on; the ring only shows once a key has been used.
+  property int focusIndex: -1
+  property bool keyNav: false
   readonly property real cellTarget: Style.space(140)   // two columns at the panel's width
   readonly property int gridWidth: width - Style.space(4)
   readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
   readonly property real cell: Math.floor(gridWidth / columns)
   readonly property color ink: Commons.Color.popups.text
   readonly property color dim: Commons.Util.alpha(ink, 0.62)
-  readonly property string screen: store ? store.screen : "none"
+  readonly property string ejectState: store ? store.ejectState : ""
+  // once ejected the files are gone from under us, so the card says so instead of showing them
+  readonly property string screen: ejectState === "safe" ? "ejected" : (store ? store.screen : "none")
   readonly property var volume: store ? (store.volume || store.lastVolume) : null
   readonly property bool browsing: screen === "browse"
   readonly property string name: store ? store.volumeName : ""
@@ -31,7 +41,8 @@ Item {
   // the grid scrolls). Status screens and a folder still being read get a fixed airy height.
   implicitWidth: Style.space(312)
   readonly property real chromeHeight: header.height + (settingsOpen ? 0 : (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
-    + (banner.visible ? banner.height + Style.space(4) : 0) + Style.space(4))
+    + (banner.visible ? banner.height + Style.space(4) : 0)
+    + (busyBanner.visible ? busyBanner.height + Style.space(4) : 0) + Style.space(4))
   readonly property real gridHeight: browsing && store && store.count > 0
     ? Math.ceil(store.count / columns) * grid.cellHeight + (store.truncated ? Style.space(20) : 0)
     : 0
@@ -41,6 +52,26 @@ Item {
 
   function itemsText(n) {
     return strings.tn("items.count", n).arg(Commons.I18n.formatNumber(n))
+  }
+
+  // ---- keyboard: the host forwards keys here once the card has been clicked into
+  function moveFocus(dx, dy) {
+    if (!browsing || !store || store.count === 0 || settingsOpen) return
+    keyNav = true
+    focusIndex = Model.moveIndex(focusIndex, dx, dy, columns, store.count)
+    grid.positionViewAtIndex(focusIndex, GridView.Contain)
+  }
+  function activateFocus() {
+    if (!keyNav || !browsing || !store || focusIndex < 0 || focusIndex >= store.count) return
+    var row = store.model.get(focusIndex)
+    if (row.dir) store.openFolder(row.q)
+  }
+  function goUp() { if (store && browsing && !settingsOpen) store.goUp() }
+  function eject() { if (store && !settingsOpen) store.startEject() }
+  // a new folder starts at its first tile for someone using the keys, and at none for the mouse
+  Connections {
+    target: root.store
+    function onPathChanged() { root.focusIndex = root.keyNav ? 0 : -1 }
   }
 
   function scrollRows(n) {
@@ -71,7 +102,7 @@ Item {
       anchors.left: driveIcon.right
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - gear.width - Style.space(40)))
+      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - ejectBtn.width - gear.width - Style.space(40)))
       text: root.name
       textFormat: Text.PlainText
       elide: Text.ElideRight
@@ -142,9 +173,31 @@ Item {
       HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
       TapHandler { onTapped: root.settingsOpen = !root.settingsOpen }
     }
+    Rectangle {
+      id: ejectBtn
+      anchors.right: gear.left
+      anchors.verticalCenter: parent.verticalCenter
+      visible: header.showDrive && root.browsing && !!root.store && !root.store.removed
+      width: visible ? Style.space(26) : 0
+      height: Style.space(26)
+      radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+      readonly property bool working: root.ejectState === "ejecting"
+      color: ejectHover.hovered && !working ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
+      Text {
+        anchors.centerIn: parent
+        text: ejectBtn.working ? "\u{F0772}" : "\u{F01EA}"
+        color: ejectBtn.working ? Commons.Color.accent : root.dim
+        font.family: Style.font.family
+        font.pixelSize: Style.font.icon
+      }
+      HoverHandler { id: ejectHover; cursorShape: Qt.PointingHandCursor }
+      TapHandler { enabled: !ejectBtn.working; onTapped: root.eject() }
+      Accessible.role: Accessible.Button
+      Accessible.name: strings.t("eject.button")
+    }
     Text {
       id: countText
-      anchors.right: gear.left
+      anchors.right: ejectBtn.left
       anchors.rightMargin: Style.space(4)
       anchors.verticalCenter: parent.verticalCenter
       visible: header.showDrive && root.browsing && root.store && root.store.count > 0
@@ -220,7 +273,7 @@ Item {
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
-    visible: !root.settingsOpen && (root.store ? root.store.removed : false)
+    visible: !root.settingsOpen && root.ejectState !== "safe" && (root.store ? root.store.removed : false)
     height: visible ? bannerRow.implicitHeight + Style.space(16) : 0
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
     readonly property bool unsafe: root.store && root.store.removedInfo ? root.store.removedInfo.unsafe === true : false
@@ -273,10 +326,94 @@ Item {
     }
   }
 
+  // ---- "<drive> is still in use": the folder stays; what holds it is named, then one more try
+  Rectangle {
+    id: busyBanner
+    anchors.top: crumbRow.visible ? crumbRow.bottom : header.bottom
+    anchors.topMargin: Style.space(4)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    visible: !root.settingsOpen && !banner.visible && (root.ejectState === "busy" || root.ejectState === "failed")
+    height: visible ? busyColumn.implicitHeight + Style.space(16) : 0
+    radius: Style.cornerRadius > 0 ? Style.space(6) : 0
+    readonly property var who: root.store && root.store.ejectError
+      ? Model.holderSummary(root.store.ejectError.holders, 3) : { names: [], more: 0 }
+    color: Commons.Util.alpha(Commons.Color.warning, 0.14)
+    border.width: 1
+    border.color: Commons.Util.alpha(Commons.Color.warning, 0.5)
+
+    Column {
+      id: busyColumn
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.margins: Style.space(8)
+      spacing: Style.space(6)
+      Text {
+        width: parent.width
+        text: root.ejectState === "busy" ? strings.t("eject.busy.title").arg(root.name) : strings.t("eject.failed").arg(root.name)
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: root.ink
+        font.family: Style.font.family
+        font.pixelSize: Style.font.bodySmall
+        font.bold: true
+      }
+      Text {
+        visible: root.ejectState === "busy"
+        width: parent.width
+        text: busyBanner.who.names.length === 0 ? strings.t("eject.busy.unknown")
+          : busyBanner.who.more > 0
+            ? strings.t("eject.busy.byMore").arg(busyBanner.who.names.join(", ")).arg(busyBanner.who.more)
+            : strings.t("eject.busy.by").arg(busyBanner.who.names.join(", "))
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: root.dim
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+      Row {
+        spacing: Style.space(6)
+        Rectangle {
+          width: retryText.implicitWidth + Style.space(16)
+          height: Style.space(22)
+          radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+          color: retryTap.hovered ? Style.hoverFillFor(root.ink, Commons.Color.accent) : Commons.Util.alpha(root.ink, 0.08)
+          Text {
+            id: retryText
+            anchors.centerIn: parent
+            text: strings.t("eject.busy.retry")
+            color: root.ink
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+          HoverHandler { id: retryTap; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: root.store.startEject() }
+        }
+        Rectangle {
+          width: laterText.implicitWidth + Style.space(16)
+          height: Style.space(22)
+          radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+          color: laterTap.hovered ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
+          Text {
+            id: laterText
+            anchors.centerIn: parent
+            text: strings.t("eject.busy.dismiss")
+            color: root.dim
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+          HoverHandler { id: laterTap; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: root.store.dismissEject() }
+        }
+      }
+    }
+  }
+
   // ---- body
   Item {
     id: body
-    anchors.top: banner.visible ? banner.bottom : (crumbRow.visible ? crumbRow.bottom : header.bottom)
+    anchors.top: busyBanner.visible ? busyBanner.bottom : (banner.visible ? banner.bottom : (crumbRow.visible ? crumbRow.bottom : header.bottom))
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
@@ -297,7 +434,13 @@ Item {
       delegate: Tile {
         width: grid.cellWidth
         height: grid.cellHeight
-        onActivated: function(q, dir) { if (dir) root.store.openFolder(q) }
+        focused: root.keyNav && index === root.focusIndex
+        canDrag: root.store ? root.store.canDrag : false
+        onActivated: function(q, dir) {
+          if (dir) root.store.openFolder(q)
+        }
+        onDragStarted: root.dragStarted()
+        onDragEnded: root.dragEnded()
       }
     }
 
@@ -339,6 +482,30 @@ Item {
       color: root.dim
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
+    }
+
+    // the drive is being let go: the files stay put underneath until it says it is done
+    Rectangle {
+      anchors.fill: parent
+      visible: root.ejectState === "ejecting"
+      color: Commons.Util.alpha(Commons.Color.popups.background, 0.86)
+      MouseArea { anchors.fill: parent }
+      Message {
+        glyph: "\u{F01EA}"
+        tone: Commons.Color.accent
+        title: strings.t("eject.working").arg(root.name)
+        hint: strings.t("eject.working.hint")
+      }
+    }
+
+    Message {
+      visible: root.screen === "ejected"
+      glyph: "\u{F05E0}"
+      tone: Commons.Color.accent
+      title: strings.t("eject.safe.title")
+      hint: strings.t("eject.safe.hint").arg(root.name)
+      action: strings.t("eject.safe.done")
+      onActed: root.store.dismissEject()
     }
 
     Message {

@@ -50,4 +50,19 @@ assert.strictEqual(r[0].prio, 0)
 assert.strictEqual(r[r.length - 1].prio, 2)
 same(M.chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])
 assert.strictEqual(M.columnsFor(50, 100), 1)
+// arrow keys in a 2-wide grid of 5
+assert.strictEqual(M.moveIndex(-1, 0, 1, 2, 5), 0)
+assert.strictEqual(M.moveIndex(0, 1, 0, 2, 5), 1)
+assert.strictEqual(M.moveIndex(1, 1, 0, 2, 5), 2)       // right runs on to the next row
+assert.strictEqual(M.moveIndex(0, -1, 0, 2, 5), 0)
+assert.strictEqual(M.moveIndex(1, 0, 1, 2, 5), 3)
+assert.strictEqual(M.moveIndex(3, 0, 1, 2, 5), 4)       // short last row
+assert.strictEqual(M.moveIndex(4, 0, 1, 2, 5), 4)
+assert.strictEqual(M.moveIndex(2, 0, -1, 2, 5), 0)
+assert.strictEqual(M.moveIndex(0, 0, -1, 2, 5), 0)
+assert.strictEqual(M.moveIndex(3, 0, 0, 2, 0), -1)
+// who is holding the drive
+same(M.holderSummary([{ name: "vlc" }, { name: "vlc" }, { name: "mpv" }, { name: "a" }, { name: "b" }], 3), { names: ["vlc", "mpv", "a"], more: 1 })
+same(M.holderSummary([{ name: "x\u0007\ny" }, { name: "" }], 3), { names: ["xy"], more: 0 })
+same(M.holderSummary(null, 3), { names: [], more: 0 })
 console.log("model_test: ok")

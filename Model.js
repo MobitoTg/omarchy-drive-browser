@@ -119,3 +119,28 @@ function columnsFor(width, cell) {
 function driveGlyph(camera) {
   return camera ? "\u{F07DC}" : "\u{F0553}"
 }
+
+// Where an arrow key lands in a grid of `n` cells, `cols` wide. The first press only puts the
+// ring on the first cell. Left and right stop at the ends of the list; down from a short last
+// row goes to the last cell rather than nowhere.
+function moveIndex(idx, dx, dy, cols, n) {
+  if (n <= 0) return -1
+  if (idx < 0 || idx >= n) return 0
+  var next = idx + dx + dy * cols
+  if (dy > 0 && next >= n) {
+    var lastRow = Math.floor((n - 1) / cols)
+    return Math.floor(idx / cols) < lastRow ? n - 1 : idx
+  }
+  return Math.max(0, Math.min(n - 1, next))
+}
+
+// A few process names for the "in use by" line; the rest are counted. Names come from /proc, so
+// they are only ever drawn as plain text.
+function holderSummary(holders, max) {
+  var seen = ({}), names = []
+  for (var i = 0; i < (holders || []).length; i++) {
+    var n = String(holders[i].name || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40)
+    if (n && !seen[n]) { seen[n] = true; names.push(n) }
+  }
+  return { names: names.slice(0, max), more: Math.max(0, names.length - max) }
+}

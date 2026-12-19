@@ -13,7 +13,10 @@
   "mounting.hint": "Just a moment.",
   "readonly.badge": "Read-only",
   "readonly.tip": "Nothing on this drive can be changed from here",
-  "items.count": { "one": "%1 item", "other": "%1 items" },
+  "items.count": {
+    "one": "%1 item",
+    "other": "%1 items"
+  },
   "folder.empty": "This folder is empty",
   "folder.truncated": "This folder is very large, so only the newest items are shown",
   "folder.loading": "Reading the folder",
@@ -34,5 +37,18 @@
   "removed.dismiss": "Close",
   "thumb.loading": "Loading preview",
   "thumb.failed": "No preview",
-  "thumb.failedFile": "Can't be read"
+  "thumb.failedFile": "Can't be read",
+  "eject.button": "Eject (Ctrl+E)",
+  "eject.working": "Ejecting %1",
+  "eject.working.hint": "Keep it plugged in until this says it is safe.",
+  "eject.safe.title": "Safe to remove",
+  "eject.safe.hint": "%1 can be taken out now.",
+  "eject.safe.done": "Close",
+  "eject.busy.title": "%1 is still in use",
+  "eject.busy.by": "Held open by %1.",
+  "eject.busy.byMore": "Held open by %1 and %2 more.",
+  "eject.busy.unknown": "Something is using it.",
+  "eject.busy.retry": "Try again",
+  "eject.busy.dismiss": "Not now",
+  "eject.failed": "%1 couldn't be ejected. Try again before you take it out."
 }

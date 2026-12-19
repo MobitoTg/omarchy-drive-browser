@@ -29,6 +29,14 @@ Item {
   property var volumeError: null      // last volume.error for the current volume
   property bool removed: false        // the drive went away while its files were on screen
   property var removedInfo: null      // {name, ejected, unsafe}
+  // eject: "" | "ejecting" | "busy" (something holds the drive) | "failed" | "safe" (can be taken out)
+  property string ejectState: ""
+  property var ejectError: null       // {code, message, holders} of the last refused eject
+  // Files may be dragged out only while the drive is really there: not once it is being ejected,
+  // is ejected, or was pulled.
+  readonly property bool canDrag: !!volume && !removed && ejectState !== "ejecting" && ejectState !== "safe"
+  readonly property bool canEject: !!volume && volume.state === "mounted" && !removed
+    && ejectState !== "ejecting" && ejectState !== "safe"
   readonly property string screen: Model.screenFor(volume, volumeError, rows.count > 0 || removed)
 
   signal driveArrived(var volume)     // a drive appeared after startup; the panel may drop open
@@ -66,6 +74,38 @@ Item {
   function preview(vol, q, cb) { return request("preview", { vol: vol, q: q }, cb) }
   function cancel(vol, grp) { return request("cancel", { vol: vol, group: grp }) }
   function eject(vol, cb) { return request("eject", { vol: vol }, cb) }
+
+  // ---- eject
+  // Stops this drive's reads first (the helper cancels its jobs too), then unmounts and powers
+  // off. A busy drive stays as it was: the card names what holds it and offers another try.
+  function startEject() {
+    if (!canEject) return
+    var id = currentId
+    if (group) cancel(id, group)
+    ejectError = null
+    ejectState = "ejecting"
+    var req = eject(id, function(r) {
+      if (root.ejectState !== "ejecting" || r.duplicate) return
+      if (r.ok) {
+        root.ejectState = r.safe_to_remove ? "safe" : "failed"
+        if (!r.safe_to_remove) root.ejectError = { code: "notsafe", message: "", holders: [] }
+        return
+      }
+      var code = r.error ? r.error.code : "unknown"
+      if (code === "gone") { root.ejectState = ""; return }   // pulled while we asked: the removed banner says so
+      root.ejectError = r.error || { code: code, message: "", holders: [] }
+      root.ejectState = code === "busy" ? "busy" : "failed"
+      root.retry()            // the attempt stopped this drive's reads; the folder is still there, so read it again
+    })
+    if (req < 0) { ejectState = "failed"; ejectError = { code: "nohelper", message: "", holders: [] } }
+  }
+
+  function dismissEject() {
+    var wasSafe = ejectState === "safe"
+    ejectState = ""
+    ejectError = null
+    if (wasSafe) dismissRemoved()
+  }
 
   // ---- browsing
 
@@ -118,6 +158,8 @@ Item {
     if (id === currentId) return
     if (group) cancel(currentId, group)
     currentId = id
+    ejectState = ""
+    ejectError = null
     removed = false
     volumeError = null
     browsedKey = ""
@@ -129,6 +171,8 @@ Item {
   function retryMount() { volumeError = null; if (currentId) mount(currentId) }
 
   function dismissRemoved() {
+    ejectState = ""
+    ejectError = null
     removed = false
     removedInfo = null
     clearRows()
@@ -180,6 +224,8 @@ Item {
       // a new drive replaces the one being looked at, including a removed one
       removed = false
       removedInfo = null
+      ejectState = ""
+      ejectError = null
       currentId = arrivals[arrivals.length - 1].id
       browsedKey = ""
       volumeError = null
