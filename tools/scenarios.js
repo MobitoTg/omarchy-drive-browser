@@ -115,6 +115,10 @@ function build(dir) {
         photo("dock.jpg", dir, 1)]), selected: [2, 3, 4], focus: 3 },
     { file: "28-help", help: true, screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir) },
     { file: "28-help-light", theme: "light", help: true, screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir) },
+    { file: "30-helper-down", screen: "helper" },
+    { file: "30-helper-down-light", theme: "light", screen: "helper" },
+    { file: "31-selected-1", screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir), selected: [2] },
+    { file: "32-truncated", screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir), truncated: true },
     { file: "15-light-no-drive", theme: "light", screen: "none" },
     { file: "16-light-usb-readonly-folders", theme: "light", screen: "browse", volume: usb("TRAVEL_USB", true), path: "Trip/Day 2",
       items: folders(["Sunset", "Raw"]).concat([photo("panorama.jpg", dir, 2), photo("market.jpg", dir, 4)]) }

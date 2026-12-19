@@ -4,7 +4,7 @@ An Omarchy shell plugin (`mbito.drivedrop`): insert an SD card or USB drive, see
 thumbnails, drag one out. MIT licensed.
 
 **Status: milestone M4 (v1 feature complete).** The helper, `Store.qml`, the browsing panel,
-single-file drag out, keyboard navigation, the eject flow, drive tabs and the Space preview are done.
+multi-select and multi-file drag out, a Help page, keyboard navigation, the eject flow, drive tabs and the Space preview are done.
 Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 
 ![Camera card](docs/previews/03-camera-grid.png)
@@ -45,8 +45,15 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   with a breadcrumb.
 - Keys (once the card has been clicked into; an auto-dropped card never takes the keyboard): arrows
   (and h/j/k/l) move a focus ring over the tiles, Enter or Space opens a folder or a file's preview,
-  Backspace goes up, Ctrl+E ejects, Ctrl+Tab / Ctrl+Shift+Tab switch drive tabs, Esc closes
-  (the preview first, then the settings page).
+  Backspace goes up, Ctrl+A selects all files, Ctrl+E ejects, Ctrl+Tab / Ctrl+Shift+Tab switch drive
+  tabs, `?` opens Help, `,` opens Settings, Enter presses the button on a message or banner (Try again,
+  Close, Not now). Esc closes the preview first, then Help or Settings, then clears the selection, then
+  closes the card. Space previews the hovered file, or the last one clicked or reached with the arrows.
+- Mouse: click a folder to open it; Ctrl+click adds or removes a file from the selection, Shift+click
+  selects a range, a plain click on a file clears it. Dragging a selected file carries every selected
+  file; dragging an unselected one carries only that file.
+- If the helper dies three times in a row the card says "Drive Drop helper stopped"; it keeps retrying
+  and recovers by itself. A preview or folder that was waiting on it fails instead of staying on Loading.
 - Drive tabs appear when two or more drives are mounted: one per drive, a lock on read-only ones, each
   keeping its own folder and scroll position. The header eject acts on the current tab. Pulling the
   drive being viewed greys its tab and shows the "was removed" banner (cached thumbnails stay, drag and
@@ -57,8 +64,9 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   decoded scaled to the card; CR2 shows its embedded full-size JPEG (never a raw decode); anything else
   gets its glyph and name. Left and Right step through the folder's files, Space or Esc closes.
 - Drag a file tile out of the grid into any app: it offers `text/uri-list` (the file's own address,
-  copy only; no plain-text path, which could smuggle a newline into a terminal). The card lets go of the
-  keyboard and shrinks its window to the card while dragging, and closes when the gesture ends. Its
+  copy only; no plain-text path, which could smuggle a newline into a terminal). A selection drags as
+  several files. The card lets go of the keyboard and shrinks its window to the card while dragging, and
+  stays open afterwards (the keyboard comes back). Its
   result code is not trusted (Wayland reports 0 for a drop that worked). Folders are not draggable, and
   nothing is once the drive is ejecting, ejected or pulled.
 - Eject (button in the header, or Ctrl+E): stops this drive's reads, unmounts, powers off, then says
@@ -79,8 +87,7 @@ original itself) or `none` with a `reason`, so the UI can show a glyph.
 ## Limits in v1
 
 JPG and CR2 only for embedded previews. CR3, NEF, ARW and other raws, plus HEIC and AVIF, get a
-glyph. Video thumbnails use `ffmpegthumbnailer` if installed. Drag is single-file and
-pointer-only, so keyboard-only users cannot pull files out yet; dragging a file tile with the mouse
+glyph. Video thumbnails use `ffmpegthumbnailer` if installed. Drag is pointer-only, so keyboard-only users cannot pull files out yet; dragging a file tile with the mouse
 takes priority over scrolling by dragging (use the wheel).
 
 ## Credits

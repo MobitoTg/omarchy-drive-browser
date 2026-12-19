@@ -89,6 +89,8 @@ Panel {
       onTextKey: function(t, modifiers) {
         if (t === "\b") view.goUp()
         else if ((modifiers & Qt.ControlModifier) && (t === "e" || t === "\u0005")) view.eject()
+        else if (t === "?" && !(modifiers & Qt.ControlModifier)) view.toggleHelp()
+        else if (t === "," && !(modifiers & Qt.ControlModifier)) view.toggleSettings()
         else if ((modifiers & Qt.ControlModifier) && (t === "a" || t === "\u0001")) view.selectAll()
       }
 

@@ -10,7 +10,7 @@ Item {
   property string title: ""
   property string hint: ""
   property string action: ""
-  property color tone: Commons.Util.alpha(Commons.Color.popups.text, 0.62)
+  property color tone: Commons.Util.alpha(Commons.Color.popups.text, 0.75)
   signal acted
 
   readonly property color ink: Commons.Color.popups.text
@@ -47,7 +47,7 @@ Item {
       text: msg.hint
       textFormat: Text.PlainText
       wrapMode: Text.Wrap
-      color: Commons.Util.alpha(msg.ink, 0.62)
+      color: Commons.Util.alpha(msg.ink, 0.75)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }

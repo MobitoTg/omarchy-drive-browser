@@ -78,6 +78,7 @@ ShellRoot {
     store.tabs = sc.tabs || []
     store.canPreview = sc.removed !== true
     store.screen = sc.screen
+    store.truncated = sc.truncated === true
     store.load(sc.items || [])
     view.keyNav = sc.focus !== undefined
     view.focusIndex = sc.focus !== undefined ? sc.focus : -1

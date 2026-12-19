@@ -9,6 +9,8 @@ Item {
 
   property bool active: true
   property bool connected: false
+  property int helperFails: 0         // starts in a row that died before saying anything
+  readonly property bool helperDown: helperFails >= 3
   property var volumes: []            // [{id,label,state,readonly,camera,...}]
   property int nextId: 1
   property var waiting: ({})          // request id -> callback(reply)
@@ -47,7 +49,7 @@ Item {
   property var tabState: ({})         // volume id -> {path, scrollY}, so a tab comes back as it was left
   property real scrollY: 0            // reported by the panel; saved with the tab
   property real restoreScrollY: -1    // asked of the panel once the folder has listed; -1 = none
-  readonly property string screen: Model.screenFor(volume, volumeError, rows.count > 0 || removed)
+  readonly property string screen: helperDown ? "helper" : Model.screenFor(volume, volumeError, rows.count > 0 || removed)
 
   signal driveArrived(var volume)     // a drive appeared after startup; the panel may drop open
 
@@ -315,6 +317,7 @@ Item {
   function handle(line) {
     var m
     try { m = JSON.parse(line) } catch (e) { return }
+    helperFails = 0                 // it is talking, so it did start
     if (m.id !== undefined && m.id !== null) {
       var cb = waiting[m.id]
       delete waiting[m.id]
@@ -348,7 +351,15 @@ Item {
       onRead: function(data) { root.handle(data) }
     }
     onStarted: { root.connected = true; root.baselined = false; root.request("hello", {}) }
-    onExited: { root.connected = false; root.waiting = ({}); if (root.active) retry.start() }
+    onExited: {
+      root.connected = false
+      if (root.active) root.helperFails++
+      // answer whoever is still waiting (an open preview, a list) so nothing stays on "Loading"
+      var pending = root.waiting
+      root.waiting = ({})
+      for (var id in pending) pending[id]({ ok: false, error: { code: "helper-exited", message: "" } })
+      if (root.active) retry.start()
+    }
   }
 
   Timer {

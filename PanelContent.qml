@@ -39,7 +39,7 @@ Item {
   readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
   readonly property real cell: Math.floor(gridWidth / columns)
   readonly property color ink: Commons.Color.popups.text
-  readonly property color dim: Commons.Util.alpha(ink, 0.62)
+  readonly property color dim: Commons.Util.alpha(ink, 0.75)
   readonly property string ejectState: store ? store.ejectState : ""
   // once ejected the files are gone from under us, so the card says so instead of showing them
   readonly property string screen: ejectState === "safe" ? "ejected" : (store ? store.screen : "none")
@@ -76,6 +76,7 @@ Item {
     grid.positionViewAtIndex(focusIndex, GridView.Contain)
   }
   function activateFocus() {
+    if (bannerAction()) return
     if (!browsing || !store || pageOpen) return
     if (previewOpen) { closePreview(); return }
     var i = Model.spaceTarget(keyNav, focusIndex, hoverIndex, store.count)
@@ -84,6 +85,16 @@ Item {
     if (row.dir) store.openFolder(row.q)
     else openPreview(i)
   }
+  // Enter on a banner or message with a button presses that button
+  function bannerAction() {
+    if (!store || pageOpen || previewOpen) return false
+    if (screen === "error") { store.retryMount(); return true }
+    if (screen === "ejected" || ejectState === "busy" || ejectState === "failed") { store.dismissEject(); return true }
+    if (store.removed) { store.dismissRemoved(); return true }
+    return false
+  }
+  function toggleHelp() { if (!previewOpen) helpOpen = !helpOpen }
+  function toggleSettings() { if (!previewOpen) settingsOpen = !settingsOpen }
   function goUp() { if (store && browsing && !pageOpen && !previewOpen) store.goUp() }
   function eject() { if (store && !pageOpen) store.startEject() }
 
@@ -326,7 +337,7 @@ Item {
       }
       HoverHandler { id: helpHover; cursorShape: Qt.PointingHandCursor }
       TapHandler { onTapped: root.helpOpen = !root.helpOpen }
-      PanelToolTip { visible: helpHover.hovered; text: strings.t("help.tip") }
+      PanelToolTip { visible: helpHover.hovered; text: strings.t("help.tip.key") }
       Accessible.role: Accessible.Button
       Accessible.name: strings.t("help.tip")
     }
@@ -347,7 +358,7 @@ Item {
       }
       HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
       TapHandler { onTapped: root.settingsOpen = !root.settingsOpen }
-      PanelToolTip { visible: gearHover.hovered; text: strings.t("settings.title") }
+      PanelToolTip { visible: gearHover.hovered; text: strings.t("settings.tip") }
       Accessible.role: Accessible.Button
       Accessible.name: strings.t("settings.title")
     }
@@ -380,9 +391,9 @@ Item {
       anchors.rightMargin: Style.space(4)
       anchors.verticalCenter: parent.verticalCenter
       visible: header.showDrive && root.browsing && root.store && root.store.count > 0
-      text: root.selectedCount > 1 ? strings.tn("selection.count", root.selectedCount).arg(Commons.I18n.formatNumber(root.selectedCount))
+      text: root.selectedCount > 0 ? strings.tn("selection.count", root.selectedCount).arg(Commons.I18n.formatNumber(root.selectedCount))
         : (root.store ? root.itemsText(root.store.count) : "")
-      color: root.selectedCount > 1 ? Commons.Color.accent : root.dim
+      color: root.selectedCount > 0 ? Commons.Color.accent : root.dim
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }
@@ -452,7 +463,7 @@ Item {
         HoverHandler { id: tabHover; cursorShape: tab.gone || tab.modelData.current ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !tab.gone && !tab.modelData.current; onTapped: root.store.select(tab.modelData.id) }
         Accessible.role: Accessible.PageTab
-        Accessible.name: tab.modelData.name
+        Accessible.name: tab.modelData.readonly ? tab.modelData.name + ", " + strings.t("readonly.badge") : tab.modelData.name
       }
     }
   }
@@ -687,6 +698,8 @@ Item {
         focused: root.keyNav && index === root.focusIndex
         canDrag: root.store ? root.store.canDrag : false
         selected: !!root.selected[q]
+        Accessible.role: Accessible.ListItem
+        Accessible.name: dir ? strings.t("tile.folder").arg(name) : (selected ? strings.t("tile.selected").arg(name) : name)
         payloadFor: function(i) { return root.dragPayload(i) }
         onActivated: function(q, dir) {
           root.plainClick(index)
@@ -728,16 +741,27 @@ Item {
       onActed: root.store.retry()
     }
 
-    Text {
+    Rectangle {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: parent.bottom
       visible: root.browsing && root.store.truncated
-      horizontalAlignment: Text.AlignHCenter
-      text: strings.t("folder.truncated")
-      color: root.dim
-      font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      height: truncText.implicitHeight + Style.space(8)
+      color: Commons.Color.popups.background
+      Text {
+        id: truncText
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: Style.space(8)
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        text: strings.t("folder.truncated")
+        color: root.dim
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
     }
 
     // ---- the preview: letterboxed in the card, picture upright by its EXIF orientation
@@ -856,6 +880,14 @@ Item {
     }
 
     Message {
+      visible: root.screen === "helper"
+      glyph: "\u{F0026}"
+      tone: Commons.Color.urgent
+      title: strings.t("helper.title")
+      hint: strings.t("helper.hint")
+    }
+
+    Message {
       visible: root.screen === "none"
       glyph: "\u{F0553}"
       title: strings.t("none.title")
@@ -915,7 +947,8 @@ Item {
       ["help.shiftClick", "help.shiftClick.d"], ["help.drag", "help.drag.d"]]
     readonly property var keyRows: [["help.arrows", "help.arrows.d"], ["help.enter", "help.enter.d"],
       ["help.backspace", "help.backspace.d"], ["help.ctrlA", "help.ctrlA.d"], ["help.ctrlTab", "help.ctrlTab.d"],
-      ["help.ctrlE", "help.ctrlE.d"], ["help.esc", "help.esc.d"]]
+      ["help.ctrlE", "help.ctrlE.d"], ["help.helpKey", "help.helpKey.d"],
+      ["help.settingsKey", "help.settingsKey.d"], ["help.esc", "help.esc.d"]]
     readonly property var aboutLines: ["help.about.order", "help.about.camera", "help.about.drag", "help.about.eject"]
 
     Column {
