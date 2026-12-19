@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "mbito.drivedrop",
+  "name": "Drive Drop",
+  "version": "0.1.0",
+  "author": "mbito",
+  "description": "Browse an SD card or USB drive as thumbnails and drag files out",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Drive Drop",
+    "description": "Photos on an inserted SD card or USB drive",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
