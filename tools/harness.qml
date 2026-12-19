@@ -74,6 +74,9 @@ ShellRoot {
     store.listing = false
     store.screen = sc.screen
     store.load(sc.items || [])
+    view.settingsOpen = sc.settings === true
+    view.autoDrop = sc.autoDrop !== false
+    view.alwaysShow = sc.alwaysShow === true
   }
 
   // Two ticks per scenario: set it up, then give the async images time to arrive before the grab.

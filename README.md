@@ -36,7 +36,8 @@ selection, Copy to, the eject flow, tabs and preview are M3/M4; the hooks for th
 
 - A newly inserted drive drops the panel down without taking keyboard focus; click it to type, Esc or
   an outside click closes it. Rescans never reopen it. Settings: `autoDrop` (default on) and
-  `alwaysShow` (keep the icon when no drive is present).
+  `alwaysShow` (keep the icon when no drive is present), both switchable from the gear in the card header
+  (saved through the shell into this entry of shell.json, applied live).
 - The card hangs flush under the bar icon, 340 px wide with two columns, as tall as the folder needs (up to
   75% of the screen, then it scrolls), and slides down out of the bar. See `docs/previews/_mock-vertical.png`.
 - A camera card opens into its picture folder; several `DCIM` subfolders show as a plain folder list

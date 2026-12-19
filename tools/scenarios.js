@@ -77,6 +77,8 @@ function build(dir) {
     { file: "12-many-files", screen: "browse", volume: cam, path: "DCIM/100CANON", items: many(dir, 1240) },
     { file: "13-folder-read-error", screen: "browse", volume: usb("TRAVEL_USB"), path: "Trip", items: [], listError: { code: "io", message: "read failed" } },
     { file: "14-light-camera-grid", theme: "light", screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir) },
+    { file: "17-settings", settings: true, screen: "browse", volume: cam, path: "DCIM/100CANON", items: cameraItems(dir), alwaysShow: false },
+    { file: "17-settings-light", theme: "light", settings: true, screen: "none", alwaysShow: true, autoDrop: false },
     { file: "15-light-no-drive", theme: "light", screen: "none" },
     { file: "16-light-usb-readonly-folders", theme: "light", screen: "browse", volume: usb("TRAVEL_USB", true), path: "Trip/Day 2",
       items: folders(["Sunset", "Raw"]).concat([photo("panorama.jpg", dir, 2), photo("market.jpg", dir, 4)]) }

@@ -22,7 +22,21 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   property bool passive: false
-  onOpenedChanged: if (!opened) passive = false
+  property bool settingsOpen: false   // mirrors the page shown inside the card
+  onOpenedChanged: if (!opened) { passive = false; settingsOpen = false }
+
+  // The two settings, read from this entry in shell.json. A change is applied here first so the
+  // card and the bar icon follow the click, then written back through the shell like every
+  // other plugin does; never by editing the file.
+  function persistSettings(values) {
+    var entry = { id: root.moduleName }
+    for (var k in root.settings) if (k !== "id") entry[k] = root.settings[k]
+    for (var key in values) entry[key] = values[key]
+    root.settings = entry
+    if (root.hostWidget && "settings" in root.hostWidget) root.hostWidget.settings = entry
+    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+      root.bar.shell.updateEntryInline(root.moduleName, entry)
+  }
 
   function openPassively() {
     if (opened) return
@@ -71,7 +85,7 @@ Panel {
         if (dx < 0) root.store.goUp()
         if (dy !== 0) view.scrollRows(dy * 2)
       }
-      onCloseRequested: root.close()
+      onCloseRequested: if (root.settingsOpen) root.settingsOpen = false; else root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t) { if (t === "\b") root.store.goUp() }
 
@@ -79,7 +93,18 @@ Panel {
         id: view
         anchors.fill: parent
         store: root.store
+        onSettingsOpenChanged: root.settingsOpen = settingsOpen
+        autoDrop: root.setting("autoDrop", true) !== false
+        alwaysShow: root.setting("alwaysShow", false) === true
+        onSettingChanged: function(key, value) {
+          var v = {}
+          v[key] = value
+          root.persistSettings(v)
+        }
       }
+
+      // two-way: the gear sets it inside the card, Esc and closing set it here
+      Binding { target: view; property: "settingsOpen"; value: root.settingsOpen }
 
       // A click on the card is the way to ask for the keyboard.
       TapHandler {

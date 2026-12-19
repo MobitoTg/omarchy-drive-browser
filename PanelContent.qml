@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "Model.js" as Model
 
 // Everything inside the drive card. A plain Item that only talks to `store`, so the same
@@ -9,6 +10,12 @@ Item {
   id: root
 
   property var store: null
+
+  // Settings page (a gear in the header). The host owns the values and where they are saved.
+  property bool settingsOpen: false
+  property bool autoDrop: true
+  property bool alwaysShow: false
+  signal settingChanged(string key, bool value)
   readonly property real cellTarget: Style.space(140)   // two columns at the panel's width
   readonly property int gridWidth: width - Style.space(4)
   readonly property int columns: Model.columnsFor(gridWidth, cellTarget)
@@ -23,12 +30,12 @@ Item {
   // Tall and narrow, hung under the bar: as high as the folder needs, and the host caps it (then
   // the grid scrolls). Status screens and a folder still being read get a fixed airy height.
   implicitWidth: Style.space(312)
-  readonly property real chromeHeight: header.height + (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
-    + (banner.visible ? banner.height + Style.space(4) : 0) + Style.space(4)
+  readonly property real chromeHeight: header.height + (settingsOpen ? 0 : (crumbRow.visible ? crumbRow.height + Style.space(2) : 0)
+    + (banner.visible ? banner.height + Style.space(4) : 0) + Style.space(4))
   readonly property real gridHeight: browsing && store && store.count > 0
     ? Math.ceil(store.count / columns) * grid.cellHeight + (store.truncated ? Style.space(20) : 0)
     : 0
-  implicitHeight: chromeHeight + Math.max(gridHeight, Style.space(200))
+  implicitHeight: settingsOpen ? header.height + settingsPage.implicitHeight : chromeHeight + Math.max(gridHeight, Style.space(200))
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -47,11 +54,12 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     height: Style.space(30)
-    visible: root.screen !== "none"
+    readonly property bool showDrive: root.screen !== "none" && !root.settingsOpen
 
     Text {
       id: driveIcon
       anchors.verticalCenter: parent.verticalCenter
+      visible: header.showDrive
       text: Model.driveGlyph(root.volume ? root.volume.camera : false)
       color: Commons.Color.accent
       font.family: Style.font.family
@@ -59,10 +67,11 @@ Item {
     }
     Text {
       id: driveName
+      visible: header.showDrive
       anchors.left: driveIcon.right
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - Style.space(34)))
+      width: Math.max(Style.space(40), Math.min(implicitWidth, parent.width - driveIcon.width - badge.width - countText.width - gear.width - Style.space(40)))
       text: root.name
       textFormat: Text.PlainText
       elide: Text.ElideRight
@@ -73,7 +82,7 @@ Item {
     }
     Rectangle {
       id: badge
-      visible: root.volume ? root.volume.readonly === true : false
+      visible: header.showDrive && (root.volume ? root.volume.readonly === true : false)
       anchors.left: driveName.right
       anchors.leftMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
@@ -101,11 +110,44 @@ Item {
         }
       }
     }
+    // title of the settings page, and the gear that opens and closes it
     Text {
-      id: countText
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.right: gear.left
+      visible: root.settingsOpen
+      text: strings.t("settings.title")
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: root.ink
+      font.family: Style.font.family
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+    }
+    Rectangle {
+      id: gear
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      visible: root.browsing && root.store && root.store.count > 0
+      width: Style.space(26)
+      height: Style.space(26)
+      radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+      color: gearHover.hovered ? Style.hoverFillFor(root.ink, Commons.Color.accent) : "transparent"
+      Text {
+        anchors.centerIn: parent
+        text: root.settingsOpen ? "\u{F0156}" : "\u{F0493}"
+        color: root.settingsOpen ? Commons.Color.accent : root.dim
+        font.family: Style.font.family
+        font.pixelSize: Style.font.icon
+      }
+      HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
+      TapHandler { onTapped: root.settingsOpen = !root.settingsOpen }
+    }
+    Text {
+      id: countText
+      anchors.right: gear.left
+      anchors.rightMargin: Style.space(4)
+      anchors.verticalCenter: parent.verticalCenter
+      visible: header.showDrive && root.browsing && root.store && root.store.count > 0
       text: root.store ? root.itemsText(root.store.count) : ""
       color: root.dim
       font.family: Style.font.family
@@ -122,7 +164,7 @@ Item {
     width: parent.width
     clip: true
     height: visible ? Style.space(26) : 0
-    visible: root.browsing && root.store && root.store.crumbs.length > 1
+    visible: !root.settingsOpen && root.browsing && root.store && root.store.crumbs.length > 1
     spacing: Style.space(2)
 
     Repeater {
@@ -178,7 +220,7 @@ Item {
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
     anchors.right: parent.right
-    visible: root.store ? root.store.removed : false
+    visible: !root.settingsOpen && (root.store ? root.store.removed : false)
     height: visible ? bannerRow.implicitHeight + Style.space(16) : 0
     radius: Style.cornerRadius > 0 ? Style.space(6) : 0
     readonly property bool unsafe: root.store && root.store.removedInfo ? root.store.removedInfo.unsafe === true : false
@@ -338,6 +380,44 @@ Item {
       hint: strings.t("error.hint")
       action: strings.t("error.retry")
       onActed: root.store.retryMount()
+    }
+  }
+
+  // ---- settings page: covers the body, changes apply as they are clicked
+  Item {
+    id: settingsPage
+    anchors.top: header.bottom
+    anchors.topMargin: Style.space(4)
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    visible: root.settingsOpen
+    implicitHeight: settingsColumn.implicitHeight + Style.space(8)
+
+    Rectangle { anchors.fill: parent; color: Commons.Color.popups.background }   // hides the folder underneath
+    MouseArea { anchors.fill: parent }   // and nothing underneath reacts
+
+    Column {
+      id: settingsColumn
+      width: parent.width
+      spacing: Style.space(8)
+
+      Toggle {
+        width: parent.width
+        foreground: root.ink
+        label: strings.t("settings.autoDrop")
+        description: strings.t("settings.autoDrop.hint")
+        checked: root.autoDrop
+        onClicked: root.settingChanged("autoDrop", !root.autoDrop)
+      }
+      Toggle {
+        width: parent.width
+        foreground: root.ink
+        label: strings.t("settings.alwaysShow")
+        description: strings.t("settings.alwaysShow.hint")
+        checked: root.alwaysShow
+        onClicked: root.settingChanged("alwaysShow", !root.alwaysShow)
+      }
     }
   }
 }

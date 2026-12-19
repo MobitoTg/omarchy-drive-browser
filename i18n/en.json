@@ -1,4 +1,9 @@
 {
+  "settings.title": "Settings",
+  "settings.autoDrop": "Open on insert",
+  "settings.autoDrop.hint": "Open when a drive is inserted",
+  "settings.alwaysShow": "Always show the icon",
+  "settings.alwaysShow.hint": "Keep the icon on the bar with no drive",
   "tooltip.present": "Drive inserted",
   "tooltip.none": "No drive",
   "tooltip.removed": "Drive removed",
