@@ -192,8 +192,11 @@ class ServiceTests(unittest.TestCase):
         h.call("hello")
         h.call("mount", vol="uuid:AAAA-1111")
         pv = lambda q: h.call("preview", vol="uuid:AAAA-1111", q=q)
-        r = pv("a.jpg")                                         # JPG: the UI decodes the file itself
-        self.assertEqual((r["status"], r["orient"], r["path"]), ("original", 6, os.path.join(h.root, "a.jpg")))
+        r = pv("a.jpg")                                         # JPG: a checked copy in the private cache
+        self.assertEqual((r["status"], r["orient"]), ("original", 6))
+        self.assertTrue(r["path"].startswith(h.svc.cache.root + os.sep))
+        with open(r["path"], "rb") as f:
+            self.assertEqual(f.read(), files["a.jpg"])
         r = pv("b.cr2")                                         # CR2: the embedded full-size JPEG from IFD0
         self.assertEqual((r["status"], r["orient"], r["w"], r["h"]), ("ok", 8, 5184, 3456))
         with open(r["path"], "rb") as f:
@@ -342,6 +345,189 @@ class ServiceTests(unittest.TestCase):
             h.svc.handle(bad)
         self.assertEqual(len(h.out), 4)
         self.assertTrue(all(not m["ok"] for m in h.out))
+
+
+class SafeReads(unittest.TestCase):
+    """Card files are untrusted: reads go through one beneath-the-root fd, and the shell is only
+    ever handed a size- and pixel-checked private copy."""
+
+    def setUp(self):
+        self.h = h = Harness()
+        self.root, self.cache = h.root, h.svc.cache.root
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        self.v = h.svc.vols["uuid:AAAA-1111"]
+
+    def tearDown(self):
+        self.h.close()
+
+    def put(self, name, data):
+        p = os.path.join(self.root, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+        return p
+
+    def pv(self, q):
+        return self.h.call("preview", vol="uuid:AAAA-1111", q=q)
+
+    def in_cache(self, r):
+        self.assertTrue(r["path"].startswith(self.cache + os.sep), r)
+
+    def test_thumb_decode_is_a_private_copy_and_normal_images_work(self):
+        for name, data in {"a.png": fx.png(800, 600), "b.gif": fx.gif(64, 64), "c.bmp": fx.bmp(64, 64),
+                           "d.webp": fx.webp(64, 64), "e.jpg": fx.mini_jpeg(4000, 3000)}.items():
+            self.put(name, data)
+            r = self.h.svc.thumb(self.v, name)
+            self.assertEqual(r["status"], "decode", name)
+            self.in_cache(r)
+            with open(r["path"], "rb") as f:
+                self.assertEqual(f.read(), data)
+            self.assertTrue(self.h.svc.thumb(self.v, name)["cached"])      # and again from the cache
+        r = self.h.svc.thumb(self.v, "a.png")
+        self.assertTrue(r["path"].endswith(".png"))
+
+    def test_pixel_bombs_get_a_glyph_in_every_format_for_thumb_and_preview(self):
+        bombs = {"a.png": fx.png(60000, 60000), "b.gif": fx.gif(60000, 60000), "c.bmp": fx.bmp(60000, 60000),
+                 "d.webp": fx.webp(60000, 60000), "e.jpg": fx.mini_jpeg(60000, 60000),
+                 "f.jpeg": fx.mini_jpeg(30000, 30000), "g.png": fx.png(20000, 20000)}      # last two: 900 MP / 400 MP
+        for name, data in bombs.items():
+            self.put(name, data)
+            r = self.h.svc.thumb(self.v, name)
+            self.assertEqual((r["status"], r.get("reason")), ("none", "too-large"), name)
+            r = self.pv(name)
+            self.assertEqual((r["status"], r.get("reason")), ("none", "too-large"), name)
+        self.assertEqual(self.h.svc.thumb(self.v, "a.png")["reason"], "too-large")      # the refusal is cached
+
+    def test_tiff_original_is_not_decoded_but_the_embedded_thumb_still_is(self):
+        self.put("a.tif", b"II*\0" + b"\0" * 100)
+        self.assertEqual(self.h.svc.thumb(self.v, "a.tif")["status"], "none")
+        self.assertEqual(self.pv("a.tif")["reason"], "no-decoder")
+        self.put("b.tif", fx.tiff_body())
+        self.assertEqual(self.h.svc.thumb(self.v, "b.tif")["status"], "ok")
+
+    def test_header_must_match_content_not_the_extension(self):
+        self.put("bomb.jpg", fx.png(60000, 60000))                # PNG bomb dressed as a JPEG
+        self.put("bomb.png", fx.mini_jpeg(60000, 60000))          # and the other way round
+        self.put("fine.png", fx.mini_jpeg(100, 100))              # honest mismatch: sniffed, copied as .jpg
+        for n in ("bomb.jpg", "bomb.png"):
+            self.assertEqual(self.h.svc.thumb(self.v, n)["status"], "none", n)
+            self.assertEqual(self.pv(n)["status"], "none", n)
+        r = self.h.svc.thumb(self.v, "fine.png")
+        self.assertEqual(r["status"], "decode")
+        self.assertTrue(r["path"].endswith(".jpg"))
+        self.put("text.jpg", b"not an image at all")
+        self.assertEqual(self.h.svc.thumb(self.v, "text.jpg")["status"], "none")
+
+    def test_two_sof_jpeg_and_bomb_embedded_in_an_exif_thumbnail_are_refused(self):
+        self.put("two.jpg", fx.two_sof_jpeg((10, 10), (60000, 60000)))
+        self.assertEqual(self.h.svc.thumb(self.v, "two.jpg")["status"], "none")
+        self.assertEqual(self.pv("two.jpg")["status"], "none")
+        self.put("th.jpg", fx.make_jpg(thumb=fx.mini_jpeg(30000, 30000)))     # tiny file, huge EXIF thumbnail
+        self.assertEqual(self.h.svc.thumb(self.v, "th.jpg")["status"], "none")
+        self.put("big.cr2", fx.make_cr2(strip=fx.mini_jpeg(60000, 60000, pad=100)))
+        self.assertEqual(self.pv("big.cr2")["status"], "none")
+
+    def test_oversized_jpeg_preview_by_bytes_is_refused_and_thumb_gets_the_tighter_cap(self):
+        import imgsafe
+        self.put("big.jpg", fx.mini_jpeg(4000, 3000, pad=imgsafe.MAX_BYTES))
+        self.assertEqual((self.pv("big.jpg")["status"], self.pv("big.jpg")["reason"]), ("none", "too-large"))
+        self.put("mid.png", fx.png(100, 100) + b"\0" * imgsafe.THUMB_MAX_BYTES)      # fine to preview, too big to grid-decode
+        self.assertEqual(self.h.svc.thumb(self.v, "mid.png")["reason"], "too-large")
+        self.assertEqual(self.pv("mid.png")["status"], "original")
+
+    def test_symlinks_anywhere_are_bad_path_not_followed(self):
+        self.put("real/a.png", fx.png(10, 10))
+        os.symlink("real", os.path.join(self.root, "lnk"))
+        os.symlink("real/a.png", os.path.join(self.root, "leaf.png"))
+        import fsview
+        for q in ("lnk/a.png", "leaf.png"):
+            with self.assertRaises(fsview.BadPath):
+                self.h.svc.thumb(self.v, q)
+            self.assertEqual(self.pv(q)["error"]["code"], "bad_path")
+        self.h.svc._thumb_job(self.v, "lnk/a.png", "g", self.h.svc.registry.new("x", "g"))
+        m = self.h.wait(lambda m: m.get("event") == "thumb")
+        self.assertEqual((m["status"], m["reason"]), ("none", "bad-path"))
+
+    def swap_after_open(self, monkey_target):
+        """Swap sub/ for a link to outside/ the moment the helper first asks for a cache key, which
+        is after the old code had checked the path and before it reopened it by name."""
+        import service
+        outside = os.path.join(os.path.dirname(self.root), "outside")
+        os.makedirs(outside)
+        sub = os.path.join(self.root, "sub")
+        done = []
+        real = service.make_key
+
+        def key(*a):
+            if not done:
+                done.append(1)
+                os.rename(sub, sub + ".old")
+                os.symlink(outside, sub)
+            return real(*a)
+        monkey_target(key)
+        return outside
+
+    def test_intermediate_dir_swapped_for_a_symlink_mid_request_does_not_redirect(self):
+        import service
+        inside = fx.make_jpg(thumb=fx.mini_jpeg(160, 120, pad=11))
+        self.put("sub/a.jpg", inside)
+        outside = self.swap_after_open(lambda k: setattr(service, "make_key", k))
+        with open(os.path.join(outside, "a.jpg"), "wb") as f:
+            f.write(fx.make_jpg(thumb=fx.mini_jpeg(160, 120, pad=99)))
+        try:
+            r = self.h.svc.thumb(self.v, "sub/a.jpg")
+        finally:
+            import thumbcache
+            service.make_key = thumbcache.make_key
+        self.assertEqual(r["status"], "ok")
+        with open(r["path"], "rb") as f:
+            self.assertEqual(len(f.read()), len(fx.mini_jpeg(160, 120, pad=11)))     # the inside file's thumbnail
+
+    def test_preview_swap_mid_request_still_reads_the_inside_file(self):
+        import service
+        big = fx.mini_jpeg(5184, 3456, pad=3000)
+        self.put("sub/a.cr2", fx.make_cr2(strip=big))
+        outside = self.swap_after_open(lambda k: setattr(service, "make_key", k))
+        with open(os.path.join(outside, "a.cr2"), "wb") as f:
+            f.write(fx.make_cr2(strip=fx.mini_jpeg(100, 100, pad=5)))
+        try:
+            r = self.pv("sub/a.cr2")
+        finally:
+            import thumbcache
+            service.make_key = thumbcache.make_key
+        self.assertEqual((r["status"], r["w"]), ("ok", 5184))
+
+    def test_stale_decode_entry_from_the_old_version_cannot_bypass_the_checks(self):
+        import hashlib, json
+        self.put("bomb.png", fx.png(60000, 60000))
+        st = os.stat(os.path.join(self.root, "bomb.png"))
+        h = hashlib.sha1()                                          # the key the previous version used
+        for part in (self.v["uuid"], "bomb.png", str(st.st_size), str(st.st_mtime_ns)):
+            h.update(part.encode() + b"\0")
+        with open(os.path.join(self.cache, h.hexdigest() + ".json"), "w") as f:
+            json.dump({"status": "decode"}, f)
+        r = self.h.svc.thumb(self.v, "bomb.png")
+        self.assertEqual((r["status"], r["reason"]), ("none", "too-large"))
+        # a missing copy behind a decode entry is a miss, not a dangling path
+        self.put("ok.png", fx.png(10, 10))
+        r = self.h.svc.thumb(self.v, "ok.png")
+        os.unlink(r["path"])
+        self.assertEqual(self.h.svc.thumb(self.v, "ok.png")["cached"], False)
+
+    @unittest.skipUnless(shutil.which("ffmpegthumbnailer") and shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_video_thumbnail_works_from_the_open_fd(self):
+        p = os.path.join(self.root, "sub")
+        os.makedirs(p)
+        for name, extra in (("clip.mp4", []), ("clip.avi", [])):
+            subprocess.run(["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=1",
+                            *extra, os.path.join(p, name)], check=True)
+        for name in ("clip.mp4", "clip.avi"):
+            r = self.h.svc.thumb(self.v, "sub/" + name)
+            self.assertEqual((r["status"], r["tw"] <= 256), ("ok", True), (name, r))
+        # a name with a wrong extension still plays: the child gets /proc/self/fd/N, probed by content
+        os.rename(os.path.join(p, "clip.mp4"), os.path.join(p, "noext.mov"))
+        self.assertEqual(self.h.svc.thumb(self.v, "sub/noext.mov")["status"], "ok")
 
 
 class Process(unittest.TestCase):

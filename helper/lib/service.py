@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import exifthumb
 import fsview
+import imgsafe
 import udisks as ud
 from jobs import Cancelled, Pool, Registry
 from log import log
@@ -24,7 +25,6 @@ from sanitize import display
 from thumbcache import Cache, make_key
 
 BATCH = 200
-DECODE_MAX = 40 * 1024 * 1024          # QML decodes images itself below this size
 VIDEO_TIMEOUT = 20
 BUSY_RETRIES = 2                       # extra unmount tries when "busy" has no outside holder
 BUSY_RETRY_DELAY = 0.7
@@ -365,20 +365,28 @@ class Service:
 
     def thumb(self, v, q, token=None):
         """-> dict(status ok|decode|none, ...). `ok`: path to a cached JPEG plus orient/crop for
-        the UI. `decode`: no embedded preview, the UI can decode `path` itself. `none`: glyph."""
-        path = fsview.resolve(v["mountpoint"], q)
-        st = os.stat(path, follow_symlinks=False)
+        the UI. `decode`: no embedded preview, `path` is a private cached copy the UI can decode
+        (already size- and pixel-checked). The shell never opens a card file. `none`: glyph."""
+        fd = fsview.open_beneath(v["mountpoint"], q)
+        try:
+            return self._thumb_fd(v, q, fd, token)
+        finally:
+            os.close(fd)
+
+    def _thumb_fd(self, v, q, fd, token):
+        st = os.fstat(fd)
         if not statmod.S_ISREG(st.st_mode):
             return {"status": "none", "reason": "not-a-file"}
         fs_id = v["uuid"] or f"{v['size']}:{v['label']}"
         key = make_key(fs_id, q, st.st_size, st.st_mtime_ns)
         meta = self.cache.get(key)
         if meta is not None:
-            return self._from_meta(meta, path, True)
-        kind = fsview.kind_of(os.path.basename(path), False)
-        ext = os.path.splitext(path)[1].lower().lstrip(".")
+            return self._from_meta(meta, True)
+        name = fsview.name_of(q)
+        kind = fsview.kind_of(name, False)
+        ext = os.path.splitext(name)[1].lower().lstrip(".")
         if kind == "video":
-            return self._video(key, path, token)
+            return self._video(key, fd, token)
         if kind == "raw" and ext != "cr2":
             return {"status": "none", "reason": "unsupported-raw"}      # CR3/NEF/ARW...: later milestone
         if kind not in ("image", "raw"):
@@ -387,41 +395,53 @@ class Service:
             return {"status": "none", "reason": "no-decoder"}
         if token:
             token.check()
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
             t = exifthumb.read_thumb(fd, st.st_size, token)
+            imgsafe.check(t["data"], imgsafe.EMBEDDED_PIXELS, imgsafe.EMBEDDED_SIDE, ("jpeg",))
+        except imgsafe.Refused as e:
+            return self._refuse(key, e.reason)
         except exifthumb.NoPreview as e:
-            # no embedded preview at all (phone JPG, PNG, edited file): let the UI decode small
-            # images itself; a damaged file (corrupt/truncated/loops) just gets a glyph
-            if e.reason in NO_EMBEDDED and ext in fsview.IMAGE_EXT and st.st_size <= DECODE_MAX:
-                meta = {"status": "decode"}
-            else:
-                meta = {"status": "none", "reason": "no-preview" if e.reason in NO_EMBEDDED else e.reason}
-            self.cache.put(key, meta)
-            return self._from_meta(meta, path, False)
-        finally:
-            os.close(fd)
+            # no embedded preview at all (phone JPG, PNG, edited file): hand the UI a checked private
+            # copy to decode; a damaged file (corrupt/truncated/loops) just gets a glyph
+            if not (e.reason in NO_EMBEDDED and ext in fsview.IMAGE_EXT):
+                return self._refuse(key, "no-preview" if e.reason in NO_EMBEDDED else e.reason)
+            try:
+                data = imgsafe.read_capped(fd, st.st_size, imgsafe.THUMB_MAX_BYTES, token)
+                fmt = imgsafe.check(data, imgsafe.THUMB_PIXELS, imgsafe.THUMB_SIDE)
+            except imgsafe.Refused as r:
+                return self._refuse(key, r.reason)
+            e_ = imgsafe.EXT[fmt]
+            self.cache.put(key, {"status": "decode", "ext": e_}, data, "." + e_)
+            meta = self.cache.get(key)
+            return self._from_meta(meta, False) if meta else {"status": "none", "reason": "unreadable"}
         meta = {"status": "ok", "orient": t["orient"], "crop": list(t["crop"]), "tw": t["tw"], "th": t["th"]}
         self.cache.put(key, meta, t["data"])
         meta = self.cache.get(key) or {**meta, "file": self.cache._p(key, ".jpg")}
-        return self._from_meta(meta, path, False)
+        return self._from_meta(meta, False)
 
-    def _from_meta(self, meta, path, cached):
+    def _refuse(self, key, reason):
+        meta = {"status": "none", "reason": reason}
+        self.cache.put(key, meta)
+        return self._from_meta(meta, False)
+
+    def _from_meta(self, meta, cached):
         s = meta.get("status")
         if s == "ok":
             return {"status": "ok", "path": meta["file"], "orient": meta["orient"], "crop": meta["crop"],
                     "tw": meta["tw"], "th": meta["th"], "cached": cached}
         if s == "decode":
-            return {"status": "decode", "path": path, "cached": cached}
+            return {"status": "decode", "path": meta["file"], "cached": cached}
         return {"status": "none", "reason": meta.get("reason", "no-preview"), "cached": cached}
 
-    def _video(self, key, path, token):
+    def _video(self, key, fd, token):
         out = self.cache._p(key, ".jpg")
         with self.video_lock:
             if token:
                 token.check()
             try:
-                p = subprocess.Popen(["ffmpegthumbnailer", "-i", path, "-o", out + ".part.jpg", "-s", "256", "-f"],
+                # the already-open file, not its name: the child's /proc/self/fd/N reopens that inode
+                p = subprocess.Popen(["ffmpegthumbnailer", "-i", f"/proc/self/fd/{fd}", "-o", out + ".part.jpg",
+                                      "-s", "256", "-f"], pass_fds=(fd,),
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError:
                 return {"status": "none", "reason": "no-decoder"}
@@ -436,56 +456,74 @@ class Service:
                 time.sleep(0.02)
         try:
             with open(out + ".part.jpg", "rb") as f:
-                data = f.read(MAX_VIDEO_THUMB)
+                data = f.read(MAX_VIDEO_THUMB + 1)
             os.unlink(out + ".part.jpg")
         except OSError:
             data = b""
-        dims = exifthumb.jpeg_size(data)
-        if p.returncode != 0 or not dims:
+        try:
+            if p.returncode != 0 or len(data) > MAX_VIDEO_THUMB:
+                raise imgsafe.Refused("unreadable")
+            imgsafe.check(data, imgsafe.EMBEDDED_PIXELS, imgsafe.EMBEDDED_SIDE, ("jpeg",))
+        except imgsafe.Refused:
             meta = {"status": "none", "reason": "unreadable"}
             self.cache.put(key, meta)
             return {**meta, "cached": False}
+        dims = imgsafe.jpeg_size(data)
         meta = {"status": "ok", "orient": 1, "crop": [0, 0, dims[0], dims[1]], "tw": dims[0], "th": dims[1]}
         self.cache.put(key, meta, data)
         return {"status": "ok", "path": out, "orient": 1, "crop": meta["crop"], "tw": dims[0], "th": dims[1],
                 "cached": False}
 
     def op_preview(self, msg, rid):
-        """Large preview for Space. JPG: the file itself (the UI decodes it scaled). CR2: the
-        embedded full-size JPEG, extracted to the cache. Anything else: a clear `none`."""
+        """Large preview for Space. Always a private cached copy, never the card file: JPG and the
+        other plain formats are copied from the open file after their header passes the limits; CR2
+        gets its embedded full-size JPEG extracted. Anything else: a clear `none`."""
         v = self._mounted(msg)
         q = msg.get("q", "")
-        path = fsview.resolve(v["mountpoint"], q)
-        st = os.stat(path, follow_symlinks=False)
-        if not statmod.S_ISREG(st.st_mode):
-            return {"status": "none", "reason": "not-a-file"}
-        ext = os.path.splitext(path)[1].lower().lstrip(".")
-        info = {"name": display(os.path.basename(path)), "size": st.st_size, "mtime": int(st.st_mtime)}
+        fd = fsview.open_beneath(v["mountpoint"], q)
         token = self.registry.new(v["id"], msg.get("group") or f"preview:{rid}")
         try:
-            if ext in ("jpg", "jpeg") or ext == "cr2":
-                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            st = os.fstat(fd)
+            if not statmod.S_ISREG(st.st_mode):
+                return {"status": "none", "reason": "not-a-file", "name": display(fsview.name_of(q)),
+                        "size": st.st_size, "mtime": int(st.st_mtime)}
+            name = fsview.name_of(q)
+            ext = os.path.splitext(name)[1].lower().lstrip(".")
+            info = {"name": display(name), "size": st.st_size, "mtime": int(st.st_mtime)}
+            key = make_key(v["uuid"] or str(v["size"]), q, st.st_size, st.st_mtime_ns) + "p"
+            if ext == "cr2":
                 try:
-                    if ext == "cr2":
-                        key = make_key(v["uuid"] or str(v["size"]), q, st.st_size, st.st_mtime_ns) + "p"
-                        p = self.cache._p(key, ".jpg")
-                        try:
-                            r = exifthumb.read_preview(fd, st.st_size, token)
-                        except exifthumb.NoPreview as e:
-                            return {**info, "status": "none", "reason": e.reason}
-                        self.cache.put_file(key, {}, r["data"], ".jpg")
-                        return {**info, "status": "ok", "path": p, "orient": r["orient"], "w": r["w"], "h": r["h"]}
+                    r = exifthumb.read_preview(fd, st.st_size, token)
+                    imgsafe.check(r["data"], formats=("jpeg",))
+                except exifthumb.NoPreview as e:
+                    return {**info, "status": "none", "reason": e.reason}
+                except imgsafe.Refused as e:
+                    return {**info, "status": "none", "reason": e.reason}
+                p = self.cache.put_file(key, {}, r["data"], ".jpg")
+                if p is None:
+                    return {**info, "status": "none", "reason": "unreadable"}
+                return {**info, "status": "ok", "path": p, "orient": r["orient"], "w": r["w"], "h": r["h"]}
+            if ext in fsview.NO_DECODER_IMAGE_EXT:
+                return {**info, "status": "none", "reason": "no-decoder"}
+            if ext in fsview.IMAGE_EXT:
+                try:
+                    data = imgsafe.read_capped(fd, st.st_size, imgsafe.MAX_BYTES, token)
+                    fmt = imgsafe.check(data)
+                except imgsafe.Refused as e:
+                    return {**info, "status": "none", "reason": e.reason}
+                o = 1
+                if fmt == "jpeg":
                     try:
                         o = exifthumb.read_orientation(fd, st.st_size, token)
                     except exifthumb.NoPreview:
-                        o = 1
-                    return {**info, "status": "original", "path": path, "orient": o}
-                finally:
-                    os.close(fd)
-            if ext in fsview.IMAGE_EXT and st.st_size <= DECODE_MAX:
-                return {**info, "status": "original", "path": path, "orient": 1}
-            return {**info, "status": "none", "reason": "no-decoder" if ext in fsview.NO_DECODER_IMAGE_EXT else "no-preview"}
+                        pass
+                p = self.cache.put_file(key, {}, data, "." + imgsafe.EXT[fmt])
+                if p is None:
+                    return {**info, "status": "none", "reason": "unreadable"}
+                return {**info, "status": "original", "path": p, "orient": o}
+            return {**info, "status": "none", "reason": "no-preview"}
         finally:
+            os.close(fd)
             self.registry.done(token)
 
     def op_shutdown(self, msg, rid):

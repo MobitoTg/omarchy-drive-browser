@@ -7,6 +7,7 @@ loops, huge counts, and offsets past EOF all end in NoPreview, never a hang.
 import os
 import struct
 
+import imgsafe
 from jobs import Cancelled
 
 MAX_ENTRIES = 512
@@ -73,33 +74,7 @@ class Reader:
         return data
 
 
-def jpeg_size(data):
-    """(width, height) from the first SOF marker, or None."""
-    if data[:2] != b"\xff\xd8":
-        return None
-    i, n = 2, len(data)
-    while i + 4 <= n:
-        if data[i] != 0xFF:
-            return None
-        m = data[i + 1]
-        if m == 0xFF:
-            i += 1
-            continue
-        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
-            i += 2
-            continue
-        if m in (0xD9, 0xDA):
-            return None
-        ln = struct.unpack(">H", data[i + 2:i + 4])[0]
-        if ln < 2:
-            return None
-        if m in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
-            if i + 9 > n:
-                return None
-            h, w = struct.unpack(">HH", data[i + 5:i + 9])
-            return (w, h) if w and h else None
-        i += 2 + ln
-    return None
+jpeg_size = imgsafe.jpeg_size       # strict: refuses a second SOF and unmeasurable files
 
 
 class Tiff:
@@ -261,7 +236,7 @@ def read_preview(fd, size, token=None):
         raise NoPreview("no-preview")
     start, ln = _slice(t, ifd0[T_STRIP_OFF], ifd0[T_STRIP_LEN], MAX_PREVIEW, size)
     data = r.read_big(start, ln)
-    dims = jpeg_size(data[:65536])
+    dims = jpeg_size(data)
     if not dims:
         raise NoPreview("corrupt")
     return {"data": data, "orient": info["orient"], "w": dims[0], "h": dims[1]}

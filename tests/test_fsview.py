@@ -61,8 +61,9 @@ class Listing(unittest.TestCase):
             self.assertNotIn("\n", it["name"])
             self.assertNotIn("‮", it["name"])
             self.assertTrue(it["uri"].startswith("file://") and " " not in it["uri"] and "\n" not in it["uri"])
-            p = fv.resolve(self.r, it["q"])             # q gets back to the exact file
-            self.assertTrue(os.path.isfile(p))
+            fd = fv.open_beneath(self.r, it["q"])       # q gets back to the exact file
+            self.assertTrue(os.path.isfile(f"/proc/self/fd/{fd}"))
+            os.close(fd)
         self.assertIn("<img src=x onerror=1>.JPG", [i["name"] for i in items])   # kept as inert text
 
     def test_path_escape_rejected(self):
@@ -70,7 +71,34 @@ class Listing(unittest.TestCase):
         os.symlink("/etc", f"{self.r}/sub/out")
         for q in ("..", "sub/../..", "/etc", "a//b", "sub/out", "x%00y", "%2e%2e/etc"):
             with self.subTest(q), self.assertRaises(fv.BadPath):
-                fv.resolve(self.r, q) if q != "sub/out" else fv.list_dir(self.r, q)
+                fv.open_beneath(self.r, q)
+
+    def test_symlink_at_any_component_is_bad_path(self):
+        os.makedirs(f"{self.r}/real/inner")
+        touch(f"{self.r}/real/inner/f.jpg", 1)
+        os.symlink("real", f"{self.r}/lnk")                       # in-card link: refused too, by design
+        os.symlink("inner/f.jpg", f"{self.r}/real/leaf")
+        for q in ("lnk", "lnk/inner/f.jpg", "real/leaf"):
+            with self.subTest(q), self.assertRaises(fv.BadPath):
+                fv.open_beneath(self.r, q)
+        with self.assertRaises(fv.BadPath):
+            fv.list_dir(self.r, "lnk")
+        os.close(fv.open_beneath(self.r, "real/inner/f.jpg"))
+
+    def test_fd_stays_on_the_original_after_an_intermediate_dir_is_swapped(self):
+        os.makedirs(f"{self.r}/mnt/sub")
+        os.makedirs(f"{self.r}/outside")
+        with open(f"{self.r}/mnt/sub/a.jpg", "wb") as f:
+            f.write(b"inside")
+        with open(f"{self.r}/outside/a.jpg", "wb") as f:
+            f.write(b"OUTSIDE")
+        fd = fv.open_beneath(f"{self.r}/mnt", "sub/a.jpg")
+        os.rename(f"{self.r}/mnt/sub", f"{self.r}/mnt/sub.old")
+        os.symlink(f"{self.r}/outside", f"{self.r}/mnt/sub")        # the swap, after the open
+        self.assertEqual(os.pread(fd, 100, 0), b"inside")
+        os.close(fd)
+        with self.assertRaises(fv.BadPath):                        # and a fresh open now refuses
+            fv.open_beneath(f"{self.r}/mnt", "sub/a.jpg")
 
     def test_cancelled_listing(self):
         for i in range(5):

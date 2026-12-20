@@ -5,6 +5,8 @@ from its raw bytes. That is lossless for any name a card can hold (newlines, lea
 invalid UTF-8) and the same encoding a file:// URI needs. Names are never joined into a shell
 string; the helper has no shell anywhere.
 """
+import contextlib
+import errno
 import os
 from urllib.parse import quote_from_bytes, unquote_to_bytes
 
@@ -43,16 +45,44 @@ def decode_q(q):
     return raw
 
 
-def resolve(mount, q):
-    """Absolute path for `q` under `mount`; no `..`, and the real path must stay inside."""
+@contextlib.contextmanager
+def _closing(fd):
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def name_of(q):
+    """Last path component of `q` as a str (for the extension and display), '' for the root."""
+    return os.fsdecode(decode_q(q).rsplit(b"/", 1)[-1])
+
+
+def open_beneath(mount, q, want_dir=False):
+    """-> an open fd for `q` under `mount`, reached without ever following a symlink.
+
+    The mount root is opened once, then each component is opened relative to the directory fd
+    before it with O_NOFOLLOW (O_DIRECTORY on the way down). Nothing is checked by name and then
+    reopened, so a folder swapped for a link on the card after this call has no effect on the fd
+    returned, and every later fstat/read/pass-to-a-child uses that same fd. A link anywhere in `q`
+    is BadPath. The mount root itself is the udisks mount point, which the card cannot replace.
+    The last component is opened non-blocking so a fifo can't hang us; callers fstat the result."""
     raw = decode_q(q)
-    mount_b = os.fsencode(mount)
-    path = os.path.join(mount_b, raw) if raw else mount_b
-    real_root = os.path.realpath(mount_b)
-    real = os.path.realpath(path)
-    if real != real_root and not real.startswith(real_root + b"/"):
-        raise BadPath("outside the drive")
-    return os.fsdecode(path)
+    parts = raw.split(b"/") if raw else []
+    cur = os.open(mount, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for i, part in enumerate(parts):
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+            flags |= os.O_NONBLOCK if i == len(parts) - 1 and not want_dir else os.O_DIRECTORY
+            nxt = os.open(part, flags, dir_fd=cur)
+            os.close(cur)
+            cur = nxt
+        return cur
+    except OSError as e:
+        os.close(cur)
+        if e.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise BadPath("not a plain path inside the drive") from None
+        raise
 
 
 def kind_of(name, is_dir):
@@ -96,12 +126,13 @@ def sort_items(items):
 def list_dir(mount, q, token=None, cap=MAX_ENTRIES):
     """-> (sorted items, truncated). Symlinks and hidden/system names are skipped; a file that
     can't be stat'ed is returned with error=True instead of failing the listing."""
-    path = resolve(mount, q)
+    raw_q = decode_q(q)
     base_q = q
     items = []
     truncated = False
     mount_b = os.fsencode(mount)
-    with os.scandir(path) as it:
+    dfd = open_beneath(mount, q, want_dir=True)
+    with _closing(dfd), os.scandir(dfd) as it:      # entry.stat() reads relative to dfd: keep it open
         for e in it:
             if token is not None:
                 token.check()
@@ -128,7 +159,7 @@ def list_dir(mount, q, token=None, cap=MAX_ENTRIES):
                 "kind": kind_of(name, is_dir),
                 "size": 0 if is_dir else size,
                 "mtime": mtime // 1_000_000_000,
-                "uri": "file://" + encode_q(os.path.join(os.fsencode(path), raw)),
+                "uri": "file://" + encode_q(os.path.join(mount_b, raw_q, raw) if raw_q else os.path.join(mount_b, raw)),
                 "_raw": raw, "_mtime": mtime,
             }
             if err:
@@ -149,11 +180,12 @@ def open_target(mount):
     dq = encode_q(os.fsencode(dcim))
     subs = []
     try:
-        with os.scandir(os.path.join(mount, dcim)) as it:
+        dfd = open_beneath(mount, dq, want_dir=True)
+        with _closing(dfd), os.scandir(dfd) as it:
             for e in it:
                 if not is_hidden(e.name) and e.is_dir(follow_symlinks=False):
                     subs.append(e.name)
-    except OSError:
+    except (OSError, BadPath):
         return {"camera": True, "q": dq, "single": False}
     if len(subs) == 1:
         return {"camera": True, "q": dq + "/" + encode_q(os.fsencode(subs[0])), "single": True}

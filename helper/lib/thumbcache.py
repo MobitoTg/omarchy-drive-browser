@@ -10,6 +10,9 @@ import os
 import threading
 
 DEFAULT_CAP = 200 * 1024 * 1024
+# Bump when what an entry may contain changes: old entries (made before the pixel limits) then miss.
+KEY_VERSION = "2"
+DECODE_EXT = {"jpg", "png", "gif", "bmp", "webp"}
 
 
 def default_root():
@@ -19,7 +22,7 @@ def default_root():
 
 def make_key(fs_id, q, size, mtime_ns):
     h = hashlib.sha1()
-    for part in (fs_id, q, str(size), str(mtime_ns)):
+    for part in (KEY_VERSION, fs_id, q, str(size), str(mtime_ns)):
         h.update(part.encode("utf-8", "surrogateescape"))
         h.update(b"\0")
     return h.hexdigest()
@@ -43,7 +46,11 @@ class Cache:
         try:
             with open(self._p(key, ".json"), "rb") as f:
                 meta = json.loads(f.read(4096))
-            if meta.get("status") == "ok":
+            if meta.get("status") == "decode" and meta.get("ext") in DECODE_EXT:
+                jp = self._p(key, "." + meta["ext"])
+                os.utime(jp)                          # missing copy: OSError, a miss
+                meta["file"] = jp
+            elif meta.get("status") == "ok":
                 jp = self._p(key, ".jpg")
                 with open(jp, "rb") as f:
                     if f.read(2) != b"\xff\xd8":          # corrupt entry: treat as a miss

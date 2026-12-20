@@ -3,8 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// One thumbnail, drawn from the helper's cached JPEG (crop + EXIF orientation), from the original
-// when the helper says the UI should decode it, or a glyph when there is nothing to show.
+// One thumbnail, drawn from the helper's cached JPEG (crop + EXIF orientation), from a checked copy
+// of the original when the helper says the UI should decode it, or a glyph when there is nothing to show.
 Item {
   id: root
 
@@ -46,7 +46,7 @@ Item {
     transform: Scale { origin.x: cached.width / 2; xScale: root.turn.flip ? -1 : 1 }
   }
 
-  // The original, decoded here and sized down: the helper had no thumbnail to offer.
+  // The helper's size-checked copy of the original, decoded here and sized down: it had no thumbnail to offer.
   Image {
     visible: root.tstate === "decode"
     source: root.tstate === "decode" ? root.tpath : ""

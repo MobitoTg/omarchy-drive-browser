@@ -60,8 +60,8 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   preview are off, the helper's jobs for it are cancelled; "removed without ejecting" only for
   read-write mounts); Close switches to a remaining drive. A pulled drive that is not on screen just
   loses its tab.
-- Space preview: the file large inside the card, letterboxed, upright by EXIF orientation. JPG is
-  decoded scaled to the card; CR2 shows its embedded full-size JPEG (never a raw decode); anything else
+- Space preview: the file large inside the card, letterboxed, upright by EXIF orientation. JPG (and PNG, GIF, BMP, WebP) is
+  decoded scaled to the card, from a private copy the helper made and checked; CR2 shows its embedded full-size JPEG (never a raw decode); anything else
   gets its glyph and name. Left and Right step through the folder's files, Space or Esc closes.
 - Drag a file tile out of the grid into any app: it offers `text/uri-list` (the file's own address,
   copy only; no plain-text path, which could smuggle a newline into a terminal). A selection drags as
@@ -81,10 +81,15 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
 Requests `{"id","op",...}` get one `{"id","ok":true,...}` or `{"id","ok":false,"error":{"code","message"}}`.
 Ops: `hello refresh mount open list thumbs preview cancel eject shutdown`.
 Events: `volumes volume.removed volume.error list.batch thumb`.
-A `thumb` result is `ok` (cached JPEG plus orientation and crop), `decode` (the UI decodes the
-original itself) or `none` with a `reason`, so the UI can show a glyph.
+A `thumb` result is `ok` (cached JPEG plus orientation and crop), `decode` (the UI decodes a size- and
+pixel-checked private copy; the shell never opens a card file) or `none` with a `reason`, so the UI can show a glyph.
 
 ## Limits in v1
+
+Every card file is opened once, beneath the mount root (`fsview.open_beneath`: openat with O_NOFOLLOW
+at every component), and all reads, copies and ffmpegthumbnailer use that fd. Images reach the shell only
+as cache copies whose header passed `imgsafe` (bytes and decoded-pixel limits). A symlink anywhere in a
+path, even inside the card, is refused. TIFF originals are not decoded (embedded TIFF thumbnails still are).
 
 JPG and CR2 only for embedded previews. CR3, NEF, ARW and other raws, plus HEIC and AVIF, get a
 glyph. Video thumbnails use `ffmpegthumbnailer` if installed. Drag is pointer-only, so keyboard-only users cannot pull files out yet; dragging a file tile with the mouse

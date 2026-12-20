@@ -57,3 +57,36 @@ def make_jpg(orient=1, src=(5184, 3456), thumb=None, **kw):
     tiff = tiff_body(orient=orient, src=src, thumb=thumb, **kw)
     payload = b"Exif\x00\x00" + tiff
     return SOI + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + mini_jpeg(src[0], src[1])[2:]
+
+
+# Header-only stand-ins for the other formats: right magic and dimensions, nothing decodable.
+# That is exactly what a pixel bomb is: a few dozen bytes claiming a gigapixel canvas.
+def png(w, h):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0) + b"\0" * 4
+
+
+def gif(w, h, frame=None):
+    fw, fh = frame or (w, h)
+    return (b"GIF89a" + struct.pack("<HHBBB", w, h, 0, 0, 0) + b"\x21\xf9\x04\0\0\0\0\0"
+            + b"\x2c" + struct.pack("<HHHHB", 0, 0, fw, fh, 0) + b"\x02\x00;")
+
+
+def bmp(w, h):
+    return b"BM" + struct.pack("<IHHI", 0, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, 0, 0, 0, 0, 0)
+
+
+def webp(w, h, kind="VP8X"):
+    if kind == "VP8X":
+        body = b"VP8X" + struct.pack("<I", 10) + b"\0\0\0\0" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
+    elif kind == "VP8L":
+        body = b"VP8L" + struct.pack("<I", 5) + b"\x2f" + struct.pack("<I", (w - 1) | ((h - 1) << 14))
+    else:
+        body = b"VP8 " + struct.pack("<I", 10) + b"\0\0\0\x9d\x01\x2a" + struct.pack("<HH", w, h)
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + body
+
+
+def two_sof_jpeg(first, second):
+    """A small first SOF and a different second one: decoders disagree on which counts."""
+    def sof(w, h):
+        return b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, h, w, 1) + b"\x01\x11\x00"
+    return SOI + sof(*first) + sof(*second) + b"\xff\xda\x00\x02" + EOI

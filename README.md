@@ -64,11 +64,11 @@ Dragging out uses the mouse.
 
 - **No shell.** The helper is standard-library Python and never runs commands through a shell.
 - **Safe file names.** Names read from the drive are cleaned before they're shown, and paths are passed as encoded data, never as text a program could misread.
-- **No symlinks followed.** The panel never follows a link off the drive.
+- **No symlinks followed.** The panel never follows a link, and every file is opened beneath the drive's root, so a folder swapped on the card can't redirect a read.
 - **System disk left alone.** It only offers removable drives, never the disk you boot from.
 - **Nothing copied.** Files stay on the drive until you drag them somewhere. Thumbnails are cached privately in `~/.cache/drivedrop/thumbs`, capped at 200 MB.
 - **Read-only camera cards.** When Drive Browser mounts a camera card itself, it mounts it read-only. A card already mounted by another tool, such as Omarchy's automounter, is used as it is, usually read-write.
-- **Images are decoded by Qt.** Pictures are decoded by Qt, and videos by ffmpegthumbnailer if you install it, like in any file browser.
+- **Images are decoded by Qt, after a size check.** The helper copies each picture into the private cache and refuses oversized or absurdly large (in pixels) ones before Qt sees them. Pictures are decoded by Qt, and videos by ffmpegthumbnailer if you install it, like in any file browser.
 
 ## Remove
 

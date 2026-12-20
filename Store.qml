@@ -307,8 +307,8 @@ Item {
       rows.set(row, { tstate: "ok", tpath: Model.fileUrl(m.path), orient: m.orient || 1,
                       cx: crop[0], cy: crop[1], cw: crop[2], ch: crop[3], tw: m.tw || 0, th: m.th || 0 })
     } else if (m.status === "decode") {
-      // the UI decodes the original itself, sized down
-      rows.set(row, { tstate: "decode", tpath: rows.get(row).uri })
+      // the UI decodes the helper's checked private copy, sized down (never the card file itself)
+      rows.set(row, { tstate: "decode", tpath: Model.fileUrl(m.path) })
     } else {
       rows.set(row, { tstate: "none", reason: m.reason || "unreadable" })
     }
