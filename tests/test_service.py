@@ -284,6 +284,48 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(r["safe_to_remove"])
         self.assertEqual(len(h.call("hello")["volumes"]), 1)        # not hidden
 
+    def _remount_at_look(self, h, n):
+        """Something else mounts the card again just before the nth look after the unmount."""
+        real_unmount, real_snapshot, looks = h.ud.unmount, h.ud.snapshot, []
+
+        def unmount(device):
+            r = real_unmount(device)
+            looks.append(0)
+            return r
+
+        def snapshot():
+            if looks:
+                looks[0] += 1
+                if looks[0] == n:
+                    h.ud.vol.update(state="mounted", mountpoint=h.root)
+            return real_snapshot()
+        h.ud.unmount, h.ud.snapshot = unmount, snapshot
+
+    def test_eject_is_not_safe_when_the_volume_is_mounted_again(self):
+        for reader in (True, False):
+            for look in ((1, 2) if reader else (1,)):
+                with self.subTest(card_reader=reader, look=look):
+                    self.h = h = Harness(camera=True)
+                    h.ud.vol["card_reader"] = reader
+                    h.call("hello")
+                    h.call("mount", vol="uuid:AAAA-1111")
+                    self._remount_at_look(h, look)
+                    r = h.call("eject", vol="uuid:AAAA-1111")
+                    self.assertFalse(r["safe_to_remove"] or r["powered_off"] or r["unmounted"])
+                    self.assertNotIn(("power_off",), h.ud.calls)
+                    vols = h.call("hello")["volumes"]
+                    self.assertEqual([v["state"] for v in vols], ["mounted"])       # not hidden
+                    h.close()
+
+    def test_a_hidden_card_comes_back_when_it_is_mounted_elsewhere(self):
+        self.h = h = Harness(camera=True)
+        h.ud.vol["card_reader"] = True
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        self.assertTrue(h.call("eject", vol="uuid:AAAA-1111")["safe_to_remove"])
+        h.ud.vol.update(state="mounted", mountpoint=h.root)
+        self.assertEqual([v["state"] for v in h.call("hello")["volumes"]], ["mounted"])
+
     def test_eject_busy_then_try_again_succeeds(self):
         self.h = h = Harness(camera=True)
         h.call("hello")

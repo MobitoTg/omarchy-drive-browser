@@ -137,7 +137,8 @@ class Service:
         """Re-read udisks; emit `volumes` when anything changed, and clean up after pulled drives."""
         fresh = {v["id"]: v for v in self.ud.snapshot()}
         with self._state_lock:
-            self.parked &= set(fresh)
+            # a volume that is mounted (again) is in use, so it is never hidden
+            self.parked &= {k for k, v in fresh.items() if v["state"] != "mounted"}
             fresh = {k: v for k, v in fresh.items() if k not in self.parked}
             before = {k: self._public(v) for k, v in self.vols.items()}
             gone = [k for k in self.vols if k not in fresh]
@@ -268,20 +269,28 @@ class Service:
                 self.refresh()
                 with self._state_lock:
                     cur = self.vols.get(vid)
-                    siblings = cur["_siblings_mounted"] if cur else 0
+                    # the volume itself counts too: something may have mounted it again since the unmount
+                    remounted = bool(cur) and cur["state"] == "mounted"
+                    in_use = remounted or bool(cur and cur["_siblings_mounted"])
                 off = False
                 # a card reader stays on, or the next card would not be seen until it is replugged
                 powers_off = v["can_power_off"] and not v.get("card_reader")
-                if cur and powers_off and v["_drive_dev"] and siblings == 0:
+                if cur and powers_off and v["_drive_dev"] and not in_use:
                     off, code, message = self.ud.power_off(v["_drive_dev"])
-                safe = off or not powers_off
-                if not safe and cur:
+                safe = off or (not powers_off and not in_use)
+                if cur and not safe:
                     self.ejected.discard(vid)
-                elif cur and not off and siblings == 0:
+                elif cur and not off:
                     with self._state_lock:
                         self.parked |= {k for k, o in self.vols.items() if o["_drive"] == v["_drive"]}
                     self.refresh()                  # report it gone, as if it had been powered off
-                return {"unmounted": True, "powered_off": off, "safe_to_remove": bool(safe) and siblings == 0}
+                    with self._state_lock:          # still listed: mounted again before it was hidden
+                        back = [o for o in self.vols.values() if o["_drive"] == v["_drive"]]
+                        remounted = any(o["id"] == vid for o in back)
+                    if back:
+                        safe = False
+                        self.ejected.discard(vid)
+                return {"unmounted": not remounted, "powered_off": off, "safe_to_remove": bool(safe)}
             finally:
                 self._set_busy(vid, None)
         finally:
