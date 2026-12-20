@@ -21,12 +21,14 @@ class Refused(Exception):
 MAX_BYTES = 40 * 1024 * 1024
 THUMB_MAX_BYTES = 16 * 1024 * 1024
 
-# Decoded pixels. 110 MP lets a 102 MP medium-format body (11648 x 8736) through while stopping a
-# header that asks for gigapixels; the per-side cap catches thin strips that stay under the area.
-# Grid thumbnails are drawn at 256 px, so 24 MP (96 MB decoded, under Qt's 256 MB default image
-# allocation limit) is already generous; embedded EXIF thumbnails and video frames are tiny by nature.
-MAX_PIXELS, MAX_SIDE = 110_000_000, 32768
-THUMB_PIXELS, THUMB_SIDE = 24_000_000, 16384
+# Decoded pixels, by format: JPEG is decoded already scaled down, so it costs far less per pixel than
+# the others, which are decoded whole at 4 bytes a pixel. For previews, 110 MP lets a 102 MP
+# medium-format JPEG (11648 x 8736) through, and 64 MP is what Qt's 256 MB default allocation limit
+# allows anyway. For grid thumbnails, 52 MP covers 48 MP phones and 50 MP bodies, 26 MP a 24 MP export.
+# The per-side cap catches thin strips that stay under the area. Embedded EXIF thumbnails and video
+# frames are tiny by nature.
+MAX_PIXELS, MAX_SIDE = {"jpeg": 110_000_000, "other": 64_000_000}, 32768
+THUMB_PIXELS, THUMB_SIDE = {"jpeg": 52_000_000, "other": 26_000_000}, 16384
 EMBEDDED_PIXELS, EMBEDDED_SIDE = 4_000_000, 4096
 
 _CHUNK = 1024 * 1024
@@ -150,6 +152,8 @@ def check(data, max_pixels=MAX_PIXELS, max_side=MAX_SIDE, formats=None):
     dims = {"jpeg": jpeg_size, "png": _png, "gif": _gif, "bmp": _bmp, "webp": _webp}[fmt](data)
     if not dims or not (dims[0] and dims[1]):
         raise Refused("unreadable")
+    if isinstance(max_pixels, dict):
+        max_pixels = max_pixels.get(fmt, max_pixels["other"])
     if max(dims) > max_side or dims[0] * dims[1] > max_pixels:
         raise Refused("too-large")
     return fmt

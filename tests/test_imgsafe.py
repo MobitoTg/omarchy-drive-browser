@@ -29,10 +29,18 @@ class Limits(unittest.TestCase):
                 self.assertEqual(c.exception.reason, "too-large")
 
     def test_thumbnail_limit_is_tighter(self):
-        big = fx.png(10000, 9000)                      # 90 MP: fine for a preview, too big for a grid decode
-        self.assertEqual(ims.check(big), "png")
+        for big in (fx.png(8000, 6000), fx.mini_jpeg(10000, 9000)):     # fine for a preview, not for a grid decode
+            ims.check(big)
+            with self.assertRaises(ims.Refused):
+                ims.check(big, ims.THUMB_PIXELS, ims.THUMB_SIDE)
+
+    def test_common_camera_and_phone_sizes_get_a_thumbnail(self):
+        for data in (fx.mini_jpeg(6024, 4024), fx.mini_jpeg(8064, 6048), fx.mini_jpeg(8688, 5792), fx.png(6024, 4024)):
+            ims.check(data, ims.THUMB_PIXELS, ims.THUMB_SIDE)
+
+    def test_formats_decoded_whole_get_the_tighter_preview_limit(self):
         with self.assertRaises(ims.Refused):
-            ims.check(big, ims.THUMB_PIXELS, ims.THUMB_SIDE)
+            ims.check(fx.png(11648, 8736))
 
     def test_a_102mp_medium_format_frame_passes(self):
         self.assertEqual(ims.check(fx.mini_jpeg(11648, 8736)), "jpeg")

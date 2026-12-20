@@ -450,6 +450,10 @@ class Service:
                 if (token and token.cancelled) or time.monotonic() > end:
                     p.kill()
                     p.wait()
+                    try:
+                        os.unlink(out + ".part.jpg")
+                    except OSError:
+                        pass
                     if token:
                         token.check()
                     return {"status": "none", "reason": "timeout"}
