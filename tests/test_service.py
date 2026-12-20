@@ -248,6 +248,42 @@ class ServiceTests(unittest.TestCase):
         rm = h.events("volume.removed")
         self.assertTrue(rm and rm[-1]["ejected"] and not rm[-1]["unsafe"])
 
+    def test_eject_leaves_a_card_reader_on_and_sees_the_card_again(self):
+        self.h = h = Harness(camera=True)
+        h.ud.vol["card_reader"] = True
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertTrue(r["ok"] and r["unmounted"] and r["safe_to_remove"])
+        self.assertFalse(r["powered_off"])
+        self.assertNotIn(("power_off",), h.ud.calls)
+        rm = h.events("volume.removed")
+        self.assertTrue(len(rm) == 1 and rm[0]["ejected"] and not rm[0]["unsafe"])
+        self.assertEqual(h.call("hello")["volumes"], [])            # still in its slot, but done with
+        h.ud.present = False                                        # taken out
+        self.assertEqual(h.call("hello")["volumes"], [])
+        h.ud.present = True                                         # and put back
+        self.assertEqual([v["id"] for v in h.call("hello")["volumes"]], ["uuid:AAAA-1111"])
+        self.assertTrue(h.call("mount", vol="uuid:AAAA-1111")["ok"])
+
+    def test_another_card_shows_up_after_an_eject(self):
+        self.h = h = Harness(camera=True)
+        h.ud.vol["card_reader"] = True
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        h.call("eject", vol="uuid:AAAA-1111")
+        h.ud.vol.update(id="uuid:BBBB-2222", uuid="BBBB-2222")      # swapped between two looks
+        self.assertEqual([v["id"] for v in h.call("hello")["volumes"]], ["uuid:BBBB-2222"])
+
+    def test_eject_is_not_safe_while_another_partition_is_mounted(self):
+        self.h = h = Harness(camera=True)
+        h.ud.vol.update(card_reader=True, _siblings_mounted=1)
+        h.call("hello")
+        h.call("mount", vol="uuid:AAAA-1111")
+        r = h.call("eject", vol="uuid:AAAA-1111")
+        self.assertFalse(r["safe_to_remove"])
+        self.assertEqual(len(h.call("hello")["volumes"]), 1)        # not hidden
+
     def test_eject_busy_then_try_again_succeeds(self):
         self.h = h = Harness(camera=True)
         h.call("hello")

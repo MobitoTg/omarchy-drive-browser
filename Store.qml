@@ -89,7 +89,7 @@ Item {
 
   // ---- eject
   // Stops this drive's reads first (the helper cancels its jobs too), then unmounts and powers
-  // off. A busy drive stays as it was: the card names what holds it and offers another try.
+  // off (a card reader stays on). A busy drive stays as it was: the card names what holds it and offers another try.
   function startEject() {
     if (!canEject) return
     var id = currentId

@@ -97,6 +97,35 @@ class Detect(unittest.TestCase):
         self.assertIn("/dev/mapper/x", devs)
 
 
+class CardReaders(unittest.TestCase):
+    def test_known_by_name_or_media(self):
+        for vendor, model in (("FNK TECH", "USB CARD READER"), ("Generic", "SD/MMC"), ("Generic-", "SD/MMC/MS PRO"),
+                              ("Generic", "Compact Flash"), ("", "STORAGE_READER"), ("Generic", "MassStorage Reader")):
+            self.assertTrue(ud.is_card_reader({"Vendor": vendor, "Model": model}), model)
+        self.assertTrue(ud.is_card_reader({"MediaCompatibility": ["flash_sd"]}))
+        for vendor, model in (("SanDisk", "Ultra"), ("Kingston", "DataTraveler 3.0"), ("Samsung", "PSSD T7"), ("", "")):
+            self.assertFalse(ud.is_card_reader({"Vendor": vendor, "Model": model, "MediaCompatibility": ["thumb"]}), model)
+
+    def test_a_drive_once_seen_empty_is_a_reader(self):
+        real, state = ud.decode_managed, {}
+        ud.decode_managed = lambda _: state["o"]
+        try:
+            u = ud.Udisks(runner=lambda args, t: (0, "{}", ""))
+            o = {D + "drives/x": drive(True, "usb", True, media=False),
+                 D + "block_devices/sdb1": block("/dev/sdb1", D + "drives/x", fs=1, uuid="C1", part=True)}
+            o[D + "drives/x"]["Drive"]["Model"] = "Plain"
+            state["o"] = o
+            self.assertEqual(u.snapshot(), [])
+            o[D + "drives/x"]["Drive"]["MediaAvailable"] = True
+            self.assertTrue(u.snapshot()[0]["card_reader"])
+            state["o"] = {}                                         # unplugged: forgotten
+            u.snapshot()
+            state["o"] = o
+            self.assertFalse(u.snapshot()[0]["card_reader"])
+        finally:
+            ud.decode_managed = real
+
+
 class Decisions(unittest.TestCase):
     def test_readonly_decision(self):
         self.assertTrue(ud.decide_mount_readonly(camera=True))

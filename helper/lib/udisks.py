@@ -20,6 +20,8 @@ VIRTUAL = re.compile(r"^(zram|loop|ram|dm-|md|sr|fd|mmcblk\d+(boot|rpmb))")
 REMOVABLE_BUSES = {"usb", "sdio", "mmc"}
 MOUNT_TIMEOUT = 15
 IFACE = "org.freedesktop.UDisks2."
+READER_MODEL = re.compile(r"\b(card|cf|sd|mmc|multi|storage)[\s_/-]*(card[\s_/-]*)?reader|\breader\b|\bsd[\s_/-]*mmc\b|\bcompact[\s_]?flash\b",
+                          re.I)
 DEV_RE = re.compile(r"^/dev/[A-Za-z0-9_.+-]+$")
 
 
@@ -77,6 +79,19 @@ def _drive_of(objs, bpath, depth=0):
 def _holds_system(block, fs):
     mps = (fs or {}).get("MountPoints") or []
     return any(m in SYSTEM_MOUNTS or m.startswith(SYSTEM_PREFIXES) for m in mps)
+
+
+def is_card_reader(drv):
+    """A reader outlives its card: powering it off would leave the next card unseen until the reader
+    is replugged. udisks says nothing definite, so go by its media types and the model name."""
+    if any(str(m).startswith("flash") for m in drv.get("MediaCompatibility") or []):
+        return True
+    return bool(READER_MODEL.search(f"{drv.get('Vendor', '')} {drv.get('Model', '')}"))
+
+
+def empty_drives(objs):
+    """Drives attached with no medium in them. Only a reader does that; a stick is its own medium."""
+    return {p for p, o in objs.items() if "Drive" in o and o["Drive"].get("MediaAvailable") is False}
 
 
 def classify(objs, ro_mounts=frozenset()):
@@ -146,6 +161,7 @@ def classify(objs, ro_mounts=frozenset()):
                 "readonly": bool(b.get("ReadOnly")) or (mp in ro_mounts if mp else False),
                 "media_readonly": bool(b.get("ReadOnly")),
                 "can_power_off": bool(drv.get("CanPowerOff")),
+                "card_reader": is_card_reader(drv),
                 "_drive": dpath,
                 "_drive_dev": next((blocks[w]["Block"].get("Device") for w in whole), None),
                 "_siblings_mounted": len([m for m in mount_peers if m != bp]),
@@ -246,6 +262,7 @@ def run(args, timeout=MOUNT_TIMEOUT):
 class Udisks:
     def __init__(self, runner=run):
         self.run = runner
+        self.seen_empty = set()           # drives once attached without a medium: card readers
         self.last_stderr = ""             # raw text of the last failed unmount, for the log
 
     def snapshot(self):
@@ -254,7 +271,12 @@ class Udisks:
                                  "GetManagedObjects"], 10)
         if rc != 0:
             raise OSError("udisks unavailable: " + err.strip()[:120])
-        return classify(decode_managed(json.loads(out)), read_ro_mounts())
+        objs = decode_managed(json.loads(out))
+        self.seen_empty = {p for p in self.seen_empty if p in objs} | empty_drives(objs)
+        vols = classify(objs, read_ro_mounts())
+        for v in vols:
+            v["card_reader"] = v["card_reader"] or v["_drive"] in self.seen_empty
+        return vols
 
     def mount(self, device, readonly):
         """-> (ok, code, message, mountpoint)."""

@@ -70,7 +70,8 @@ Left out of v1 on purpose: RAW+JPG pairing, Copy to, pinned folders.
   result code is not trusted (Wayland reports 0 for a drop that worked). Folders are not draggable, and
   nothing is once the drive is ejecting, ejected or pulled.
 - Eject (button in the header, or Ctrl+E): stops this drive's reads, unmounts, powers off, then says
-  "Safe to remove". If something holds the drive, the card names up to three processes (from /proc) and
+  "Safe to remove". A card reader is not powered off, so the next card is seen without replugging it;
+  the ejected card is hidden until it is taken out. If something holds the drive, the card names up to three processes (from /proc) and
   offers "Try again"; there is no lazy unmount.
 - Grid is virtualized, newest first; thumbnails are requested per batch, first screen first.
 - Only checkable live, not offscreen: the passive-focus override, a drag landing in a real app, eject

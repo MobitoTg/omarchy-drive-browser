@@ -57,6 +57,7 @@ class Service:
         self.busy = {}                              # id -> "mounting" | "ejecting"
         self.attempted = set()                      # volumes automount has already tried
         self.ejected = set()
+        self.parked = set()                         # ejected, but the card is still in its slot: hidden until it is taken out
         self._state_lock = threading.RLock()
         self._vol_locks = {}
         self.stopping = threading.Event()
@@ -136,6 +137,8 @@ class Service:
         """Re-read udisks; emit `volumes` when anything changed, and clean up after pulled drives."""
         fresh = {v["id"]: v for v in self.ud.snapshot()}
         with self._state_lock:
+            self.parked &= set(fresh)
+            fresh = {k: v for k, v in fresh.items() if k not in self.parked}
             before = {k: self._public(v) for k, v in self.vols.items()}
             gone = [k for k in self.vols if k not in fresh]
             old = {k: self.vols[k] for k in gone}
@@ -267,11 +270,17 @@ class Service:
                     cur = self.vols.get(vid)
                     siblings = cur["_siblings_mounted"] if cur else 0
                 off = False
-                if cur and v["can_power_off"] and v["_drive_dev"] and siblings == 0:
+                # a card reader stays on, or the next card would not be seen until it is replugged
+                powers_off = v["can_power_off"] and not v.get("card_reader")
+                if cur and powers_off and v["_drive_dev"] and siblings == 0:
                     off, code, message = self.ud.power_off(v["_drive_dev"])
-                safe = off or not v["can_power_off"]
+                safe = off or not powers_off
                 if not safe and cur:
                     self.ejected.discard(vid)
+                elif cur and not off and siblings == 0:
+                    with self._state_lock:
+                        self.parked |= {k for k, o in self.vols.items() if o["_drive"] == v["_drive"]}
+                    self.refresh()                  # report it gone, as if it had been powered off
                 return {"unmounted": True, "powered_off": off, "safe_to_remove": bool(safe) and siblings == 0}
             finally:
                 self._set_busy(vid, None)
